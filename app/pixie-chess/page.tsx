@@ -317,6 +317,8 @@ const convertReverseNodeToBytes = (address: Address, chainId: number) => {
 const PIXIECHESS_IMG = "https://assets.pixiechess.xyz/images/electroKnight";
 // Koleksiyonda totalSupply() yok; OpenSea'deki adet (2026-12-05)
 const PIXIECHESS_SUPPLY = 12827;
+// Kontrattaki MAX_BID_QTY ile aynı
+const MAX_BID_QTY = 100;
 
 
 type QueuedBid = { bidder: string; unitPrice: bigint; qty: bigint };
@@ -363,6 +365,8 @@ export default function PixieChessPage() {
   const { switchChainAsync } = useSwitchChain();
 
   const [bidInput, setBidInput] = useState("");
+  // placeBatchBid adedi (kontrat: 1-MAX_BID_QTY); bidInput adet başı fiyat
+  const [bidQty, setBidQty] = useState(1);
   const [bidError, setBidError] = useState(false);
   const [phaseInfo, setPhaseInfo] = useState<PhaseInfo | null>(null);
   const [remainingTimeDisplay, setRemainingTimeDisplay] = useState<number>(0);
@@ -1169,7 +1173,9 @@ export default function PixieChessPage() {
     setIsBidding(true);
     try {
       await ensureBase();
-      const value = parseEther(effectiveBidInput as `${string}`);
+      const unitPrice = parseEther(effectiveBidInput as `${string}`);
+      const qty = Math.min(Math.max(Math.floor(bidQty) || 1, 1), MAX_BID_QTY);
+      const value = unitPrice * BigInt(qty); // msg.value = unitPrice × quantity
       const balance = await getBalance(config, { address });
       if (balance.value < value) {
         toast.error("Insufficient balance to place this bid.", {
@@ -1189,7 +1195,7 @@ export default function PixieChessPage() {
         address: CONTRACT_ADDR,
         abi: PIXIECHESS_ABI,
         functionName: "placeBatchBid",
-        args: [BigInt(1), value], // tek adet: msg.value = unitPrice
+        args: [BigInt(qty), unitPrice],
         value,
         dataSuffix: DATA_SUFFIX,
       });
@@ -1200,9 +1206,10 @@ export default function PixieChessPage() {
       fireConfetti();
       setSharePrompt({
         type: "bid",
-        text: `Just placed a bid of Ξ${fmtEth(effectiveBidInput)} on a Pixie Chess piece at flooor.fun 🔨\n\nMy bid stays in the queue and earns a cut of every sale until it fills — no risk, no lockup.\n\nRoyalties to the community.`,
+        text: `Just placed a bid of Ξ${fmtEth(effectiveBidInput)}${qty > 1 ? ` each on ${qty} Pixie Chess pieces` : " on a Pixie Chess piece"} at flooor.fun 🔨\n\nMy bid stays in the queue and earns a cut of every sale until it fills — no risk, no lockup.\n\nRoyalties to the community.`,
       });
       setBidInput("");
+      setBidQty(1);
       setTimeout(() => {
         getCurrentBid();
         getActiveBidder();
@@ -1221,7 +1228,7 @@ export default function PixieChessPage() {
     } finally {
       setIsBidding(false);
     }
-  }, [config, ensureBase, bidInput, address, connectedChain, getCurrentBid, getActiveBidder, getChainMinBid, chainNextMinBid, fmtEth, isBidding]);
+  }, [config, ensureBase, bidInput, address, connectedChain, getCurrentBid, getActiveBidder, getChainMinBid, chainNextMinBid, fmtEth, isBidding, bidQty]);
 
   const handleSignOrClaim = useCallback(
     async (tokenId: bigint) => {
@@ -1986,7 +1993,43 @@ export default function PixieChessPage() {
                       style={{ ...SANS, color: INK, backgroundColor: "#F2ECE0", border: "none" }}
                       value={bidInput}
                       onChange={handleBidInputChange}
+                      aria-label="Bid per NFT (ETH)"
                     />
+                    {/* Adet — placeBatchBid(quantity, unitPrice) */}
+                    <div className="flex shrink-0 items-center" style={{ backgroundColor: "#F2ECE0", borderLeft: `1px solid ${HAIRLINE}` }}>
+                      <button
+                        type="button"
+                        onClick={() => setBidQty((q) => Math.max(1, q - 1))}
+                        disabled={bidQty <= 1}
+                        aria-label="Decrease quantity"
+                        className="h-full px-2.5 text-lg disabled:opacity-30"
+                        style={{ ...SANS, color: INK }}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Quantity"
+                        value={bidQty}
+                        onChange={(e) => {
+                          const n = parseInt(e.target.value.replace(/\D/g, ""), 10);
+                          setBidQty(Number.isFinite(n) ? Math.min(Math.max(n, 1), MAX_BID_QTY) : 1);
+                        }}
+                        className="w-9 text-center text-lg tabular-nums focus:outline-none"
+                        style={{ ...SANS, color: INK, backgroundColor: "transparent", border: "none" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setBidQty((q) => Math.min(MAX_BID_QTY, q + 1))}
+                        disabled={bidQty >= MAX_BID_QTY}
+                        aria-label="Increase quantity"
+                        className="h-full px-2.5 text-lg disabled:opacity-30"
+                        style={{ ...SANS, color: INK }}
+                      >
+                        +
+                      </button>
+                    </div>
                     <button
                       onClick={handleBid}
                       disabled={isBidding}
@@ -2002,6 +2045,15 @@ export default function PixieChessPage() {
                       {isBidding ? "Placing…" : "Place Bid"}
                     </button>
                   </div>
+                  {bidQty > 1 && (
+                    <p className="mt-2 text-xs tabular-nums" style={{ color: MUTED }}>
+                      {bidQty} NFTs × Ξ {fmtEth(bidInput || minOutbidAmount.toFixed(6))} ={" "}
+                      <strong style={{ color: INK }}>
+                        Ξ {fmtEth(String((parseFloat(bidInput) || minOutbidAmount) * bidQty))}
+                      </strong>{" "}
+                      held in the queue until filled
+                    </p>
+                  )}
                   <p className="mt-3 text-xs" style={{ color: FAINT }}>
                     {hasBid ? (
                       <>
