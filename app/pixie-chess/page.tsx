@@ -1965,13 +1965,13 @@ export default function PixieChessPage() {
                     </a>}
                   </div>
 
-                  {/* Outbid notice */}
+                  {/* Top spot notice */}
                   {hasBid && (
                     <div className="mt-8 px-4 py-3 flex items-start gap-3" style={{ backgroundColor: PLINTH, border: `1px solid ${HAIRLINE}` }}>
                       <span style={{ color: MUTED, fontSize: "13px", lineHeight: 1.5, ...SANS }}>
-                        Current bid is Ξ {fmtEth(currentBid)} — you must bid at
-                        least <strong>Ξ {minOutbidAmount.toFixed(6)}</strong> to
-                        outbid.
+                        Top bid is Ξ {fmtEth(currentBid)} — bid at least{" "}
+                        <strong>Ξ {minOutbidAmount.toFixed(6)}</strong> to take the
+                        top spot.
                       </span>
                     </div>
                   )}
@@ -2057,7 +2057,7 @@ export default function PixieChessPage() {
                   <p className="mt-3 text-xs" style={{ color: FAINT }}>
                     {hasBid ? (
                       <>
-                        Minimum outbid Ξ{" "}
+                        Next bid at least Ξ{" "}
                         <button
                           type="button"
                           onClick={() => setBidInput(minOutbidAmount.toFixed(6))}
