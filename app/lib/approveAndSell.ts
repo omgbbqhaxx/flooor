@@ -21,6 +21,9 @@ import { toast } from "sonner";
 
 const APPROVE_ABI = parseAbi(["function approve(address to, uint256 tokenId)"]);
 const SELL_ABI = parseAbi(["function sellToHighest(uint256 tokenId)"]);
+// Çoklu teklif kuyruklu kontratlar (pixiechess): satıcının gördüğü birim
+// fiyat taban olarak gönderilir; arada fiyat düşerse satış revert eder
+const SELL_ACCEPTED_ABI = parseAbi(["function sellToHighest(uint256 tokenId, uint256 acceptedPrice)"]);
 // CryptoPunks ERC721 değil: onay yerine punk sadece market'e 0 fiyatla teklif edilir
 const PUNK_OFFER_ABI = parseAbi(["function offerPunkForSaleToAddress(uint256 punkIndex, uint256 minSalePriceInWei, address toAddress)"]);
 
@@ -51,8 +54,10 @@ export const batchApproveAndSell = async (opts: {
   dataSuffix?: Hex;
   // true → collection CryptoPunks; approve yerine offerPunkForSaleToAddress
   punks?: boolean;
+  // Verilirse sellToHighest(tokenId, acceptedPrice) imzası kullanılır (wei)
+  acceptedPrice?: bigint;
 }): Promise<boolean | null> => {
-  const { config, account, chainId, collection, market, tokenId, dataSuffix, punks } = opts;
+  const { config, account, chainId, collection, market, tokenId, dataSuffix, punks, acceptedPrice } = opts;
   const suffix = dataSuffix ? dataSuffix.slice(2) : "";
   const approveData = punks
     ? encodeFunctionData({ abi: PUNK_OFFER_ABI, functionName: "offerPunkForSaleToAddress", args: [tokenId, BigInt(0), market] })
@@ -73,7 +78,9 @@ export const batchApproveAndSell = async (opts: {
         },
         {
           to: market,
-          data: (encodeFunctionData({ abi: SELL_ABI, functionName: "sellToHighest", args: [tokenId] }) + suffix) as Hex,
+          data: ((acceptedPrice !== undefined
+            ? encodeFunctionData({ abi: SELL_ACCEPTED_ABI, functionName: "sellToHighest", args: [tokenId, acceptedPrice] })
+            : encodeFunctionData({ abi: SELL_ABI, functionName: "sellToHighest", args: [tokenId] })) + suffix) as Hex,
         },
       ],
     });
