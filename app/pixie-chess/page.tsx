@@ -320,6 +320,15 @@ const PIXIECHESS_SUPPLY = 12827;
 // Kontrattaki MAX_BID_QTY ile aynı
 const MAX_BID_QTY = 100;
 
+// Önerilen teklif: kontratın nextMinBid'i (top × 1.02) üstüne ~%0.1 pay → top × ~1.021.
+// 6 ondalığa YUKARI yuvarlanır (+1 adım); aşağı yuvarlama "Bid too low" revert'ine yol açardı.
+// Kontrat kuralı yine %2: elle yazılan ≥ nextMinBid teklifler kabul edilir.
+function ceilTo6(wei: bigint): string {
+  const step = BigInt(10) ** BigInt(12);
+  const padded = wei + wei / BigInt(1000);
+  return formatEther((padded / step + BigInt(1)) * step);
+}
+
 
 type QueuedBid = { bidder: string; unitPrice: bigint; qty: bigint };
 
@@ -607,6 +616,7 @@ export default function PixieChessPage() {
           abi: PIXIECHESS_ABI,
           functionName: "minbidAM",
           args: [],
+          chainId: base.id,
         })) as bigint;
       })) as bigint;
       const nextMin = (await retryWithBackoff(async () => {
@@ -615,10 +625,11 @@ export default function PixieChessPage() {
           abi: PIXIECHESS_ABI,
           functionName: "nextMinBid",
           args: [],
+          chainId: base.id,
         })) as bigint;
       })) as bigint;
       setChainMinBid(formatEther(minBid));
-      setChainNextMinBid(formatEther(nextMin));
+      setChainNextMinBid(ceilTo6(nextMin));
     } catch (error) {
       console.error("Error getting chain min bid:", error);
     }
@@ -1159,16 +1170,39 @@ export default function PixieChessPage() {
       return;
     }
     const trimmedInput = (bidInput || "").trim();
-    const minRequired = parseFloat(chainNextMinBid) || 0;
+    // Göndermeden önce nextMinBid'i zincirden taze oku (araya başka bid girmiş olabilir), wei cinsinden karşılaştır.
+    let minRequiredWei: bigint;
+    try {
+      minRequiredWei = (await readContract(config, {
+        address: CONTRACT_ADDR,
+        abi: PIXIECHESS_ABI,
+        functionName: "nextMinBid",
+        args: [],
+        chainId: base.id,
+      })) as bigint;
+    } catch {
+      minRequiredWei = parseEther((chainNextMinBid || "0") as `${string}`);
+    }
+    const minRequiredStr = ceilTo6(minRequiredWei);
+    setChainNextMinBid(minRequiredStr);
     let effectiveBidInput = trimmedInput;
     if (!trimmedInput) {
-      // No amount typed — auto-fill with the minimum required bid.
-      effectiveBidInput = minRequired.toFixed(6);
+      // No amount typed — auto-fill with the minimum required bid (rounded up).
+      effectiveBidInput = minRequiredStr;
       setBidInput(effectiveBidInput);
-    } else if (parseFloat(trimmedInput) < minRequired) {
-      setBidInput("");
-      setBidError(true);
-      return;
+    } else {
+      let typedWei: bigint;
+      try {
+        typedWei = parseEther(trimmedInput as `${string}`);
+      } catch {
+        setBidError(true);
+        return;
+      }
+      if (typedWei < minRequiredWei) {
+        setBidInput(minRequiredStr);
+        setBidError(true);
+        return;
+      }
     }
     setIsBidding(true);
     try {
