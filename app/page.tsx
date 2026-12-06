@@ -2023,6 +2023,15 @@ export default function BetaPage() {
       className={`${playfair.variable} ${inter.variable} min-h-screen relative z-10`}
       style={{ backgroundColor: "#F2ECE0", color: INK, ...SANS }}
     >
+      {/* Announcement bar — ince siyah duyuru şeridi (Pixie Chess test) */}
+      <Link
+        href="/pixie-chess"
+        className="block w-full text-center px-4 py-1.5 hover:opacity-90 transition-opacity"
+        style={{ backgroundColor: "#111", color: "#F2ECE0", ...SANS, fontSize: 12, letterSpacing: "0.02em", lineHeight: 1.4 }}
+      >
+        <span style={{ fontWeight: 600 }}>Pixie Chess</span> is now live on the Basquiat contract — batch bids and bid farming ready for testing <span aria-hidden>→</span>
+      </Link>
+
       {/* Header */}
       <SiteHeader soundOn={soundOn} onToggleSound={toggleSound} dailyTreasury={fmtEth(dailyVault)} />
 
@@ -2512,6 +2521,12 @@ export default function BetaPage() {
           <h2 style={{ ...SERIF, fontSize: "clamp(26px, 3vw, 36px)", fontWeight: 500 }}>Explore other collections</h2>
           <div className="mt-8 grid grid-cols-2 md:grid-cols-3 gap-5 sm:gap-7">
             {[
+              {
+                name: "Pixie Chess",
+                sub: "Base",
+                img: "https://assets.pixiechess.xyz/images/electroKnight",
+                href: "/pixie-chess",
+              },
               {
                 name: "Loopers",
                 sub: "Base · Helixa",
