@@ -257,6 +257,14 @@ const flushPendingChime = () => {
 };
 
 const CONTRACT_ADDR = "0x7b4A2c265dECE5A48e9c9232de1bd4940dfb6A0F" as const;
+
+// Önerilen teklif: kontratın nextMinBid'i (top × 1.02) üstüne ~%0.1 pay → top × ~1.021.
+// 6 ondalığa YUKARI yuvarlanır (+1 adım); aşağı yuvarlama "Bid too low" revert'ine yol açardı.
+function ceilTo6(wei: bigint): string {
+  const step = BigInt(10) ** BigInt(12);
+  const padded = wei + wei / BigInt(1000);
+  return formatEther((padded / step + BigInt(1)) * step);
+}
 // Hisse butonu siyahı; sadece "Claim as <hisse>" butonunda
 const STOCK_BLACK = "#000000";
 const COLLECTION_ADDR = "0x7d5861cfe1C74Aaa0999b7E2651Bf2ebD2A62D89" as const;
@@ -602,7 +610,7 @@ export default function BaseDayOnePage() {
         })) as bigint;
       })) as bigint;
       setChainMinBid(formatEther(minBid));
-      setChainNextMinBid(formatEther(nextMin));
+      setChainNextMinBid(ceilTo6(nextMin));
     } catch (error) {
       console.error("Error getting chain min bid:", error);
     }

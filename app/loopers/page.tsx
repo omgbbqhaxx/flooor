@@ -258,6 +258,14 @@ const flushPendingChime = () => {
 };
 
 const CONTRACT_ADDR = "0xD3706917c71b1A81CeCc31311C6B41eac344DDb5" as const;
+
+// Önerilen teklif: kontratın nextMinBid'i (top × 1.02) üstüne ~%0.1 pay → top × ~1.021.
+// 6 ondalığa YUKARI yuvarlanır (+1 adım); aşağı yuvarlama "Bid too low" revert'ine yol açardı.
+function ceilTo6(wei: bigint): string {
+  const step = BigInt(10) ** BigInt(12);
+  const padded = wei + wei / BigInt(1000);
+  return formatEther((padded / step + BigInt(1)) * step);
+}
 const COLLECTION_ADDR = "0x1649CD37f4748807b4882FC48765bA0B2aFfa94a" as const;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 const IS_DEPLOYED = CONTRACT_ADDR.toLowerCase() !== ZERO_ADDRESS;
@@ -642,7 +650,7 @@ export default function LoopersPage() {
         })) as bigint;
       })) as bigint;
       setChainMinBid(formatEther(minBid));
-      setChainNextMinBid(formatEther(nextMin));
+      setChainNextMinBid(ceilTo6(nextMin));
     } catch (error) {
       console.error("Error getting chain min bid:", error);
     }

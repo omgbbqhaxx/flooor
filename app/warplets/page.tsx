@@ -256,6 +256,14 @@ const flushPendingChime = () => {
 };
 
 const CONTRACT_ADDR = "0x0c2d41b6896a7dde2641a0fe04165df180c43242" as const;
+
+// Önerilen teklif: kontratın nextMinBid'i (top × 1.02) üstüne ~%0.1 pay → top × ~1.021.
+// 6 ondalığa YUKARI yuvarlanır (+1 adım); aşağı yuvarlama "Bid too low" revert'ine yol açardı.
+function ceilTo6(wei: bigint): string {
+  const step = BigInt(10) ** BigInt(12);
+  const padded = wei + wei / BigInt(1000);
+  return formatEther((padded / step + BigInt(1)) * step);
+}
 // Hisse butonu siyahı; sadece "Claim as <hisse>" butonunda
 const STOCK_BLACK = "#000000";
 const COLLECTION_ADDR = "0x699727F9E01A822EFdcf7333073f0461e5914b4E" as const;
@@ -601,7 +609,7 @@ export default function WarpletsPage() {
         })) as bigint;
       })) as bigint;
       setChainMinBid(formatEther(minBid));
-      setChainNextMinBid(formatEther(nextMin));
+      setChainNextMinBid(ceilTo6(nextMin));
     } catch (error) {
       console.error("Error getting chain min bid:", error);
     }
