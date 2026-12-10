@@ -30,7 +30,7 @@ import {
 } from "viem";
 import { Attribution } from "ox/erc8021";
 import { sdk } from "@farcaster/miniapp-sdk";
-import { Playfair_Display, Inter } from "next/font/google";
+import { Newsreader, Inter } from "next/font/google";
 import confetti from "canvas-confetti";
 
 import LOOPERS_ABI from "@/app/abi/loopers.json";
@@ -38,12 +38,18 @@ import NFT_ABI from "@/app/abi/nft.json";
 import { scanOwnedTokenIds } from "@/app/lib/scanOwnedTokenIds";
 import { HoloFrame } from "@/app/components/HoloFrame";
 
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+// Newsreader: next/font'ta `axes` yalnızca variable weight ile tanımlanabiliyor;
+// variable aralık (200–800) 400/500/600'ü kapsıyor ve opsz eksenini de getiriyor.
+const newsreader = Newsreader({
+  subsets: ["latin", "latin-ext"],
+  weight: "variable",
   style: ["normal", "italic"],
+  axes: ["opsz"],
+  display: "swap",
   variable: "--font-serif",
 });
+// Başlıklarda Display optik boyutu.
+const SERIF_DISPLAY = { ...SERIF, fontVariationSettings: '"opsz" 72' } as const;
 const inter = Inter({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
@@ -1962,7 +1968,7 @@ export default function LoopersPage() {
 
   return (
     <div
-      className={`${playfair.variable} ${inter.variable}`}
+      className={`${newsreader.variable} ${inter.variable}`}
       style={{ minHeight: "100vh", color: INK }}
     >
       {/* Header */}
@@ -1992,7 +1998,7 @@ export default function LoopersPage() {
                       />
                       <path fill="#fff" d="M9.6 14.9L6.3 11.6l1.1-1.1 2.2 2.2 5-5 1.1 1.1z" />
                     </svg>
-                    <span style={{ ...SERIF, fontWeight: 500, fontSize: 26, color: INK }}>
+                    <span style={{ ...SERIF_DISPLAY, fontWeight: 500, fontSize: 26, color: INK }}>
                       Loopers
                     </span>
                   </span>
@@ -2079,7 +2085,7 @@ export default function LoopersPage() {
                     <p
                       className="mt-2 tabular-nums"
                       style={{
-                        ...SERIF,
+                        ...SERIF_DISPLAY,
                         fontWeight: 500,
                         fontSize: "clamp(28px, 3.4vw, 44px)",
                         lineHeight: 1.1,
@@ -2132,7 +2138,7 @@ export default function LoopersPage() {
                   <>
                   <div className={`min-w-0 ${hasBid ? "active-bid-aura" : ""}`}>
                     <p style={smallCaps}>Current Bid</p>
-                    <p className={`mt-2 tabular-nums leading-tight ${hasBid ? "active-bid-amount" : ""}`} style={{ ...SERIF, fontSize: "clamp(30px, 4vw, 52px)", overflowWrap: "anywhere" }}>Ξ {fmtEth(currentBid)}</p>
+                    <p className={`mt-2 tabular-nums leading-tight ${hasBid ? "active-bid-amount" : ""}`} style={{ ...SERIF_DISPLAY, fontSize: "clamp(30px, 4vw, 52px)", overflowWrap: "anywhere" }}>Ξ {fmtEth(currentBid)}</p>
                     {hasBid && toUsd(currentBid) && <p className="mt-1 text-xs" style={{ color: MUTED }}>{toUsd(currentBid)}</p>}
                     {hasBid && <a href={`https://basescan.org/address/${activeBidder}`} target="_blank" rel="noopener noreferrer"
                       className="text-xs underline underline-offset-4" style={{ color: MUTED }}>
@@ -2222,7 +2228,7 @@ export default function LoopersPage() {
                 {/* Sign & earn — vault metrikleri eser görselinin altındaki haplarda */}
                 <section className="mt-6 min-w-0 p-5 sm:p-7" style={{ border: `1px solid ${HAIRLINE}`, backgroundColor: "rgba(255,255,255,0.22)" }}>
                   <p style={smallCaps}>{bulkClaimReady ? "Claim your daily share" : "Sign & earn"}</p>
-                  <h2 className="mt-2 mb-5" style={{ ...SERIF, fontWeight: 500, fontSize: "20px", lineHeight: 1.3 }}>{bulkClaimReady ? "Your share is ready." : "Sign your NFTs. Claim daily ETH."}</h2>
+                  <h2 className="mt-2 mb-5" style={{ ...SERIF_DISPLAY, fontWeight: 500, fontSize: "20px", lineHeight: 1.3 }}>{bulkClaimReady ? "Your share is ready." : "Sign your NFTs. Claim daily ETH."}</h2>
                   {/* Faz geri sayımı + 24 saatlik döngü çizelgesi — ana sayfayla birebir */}
                   <div className="mb-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -2301,7 +2307,7 @@ export default function LoopersPage() {
             </div>
             <h2
               className="mt-3"
-              style={{ ...SERIF, fontWeight: 500, fontSize: "clamp(26px, 3vw, 36px)" }}
+              style={{ ...SERIF_DISPLAY, fontWeight: 500, fontSize: "clamp(26px, 3vw, 36px)" }}
             >
               NFTs in your wallet
             </h2>
