@@ -173,8 +173,45 @@ export function Providers({ children }: { children: ReactNode }) {
   // köprüsü üzerinden istenmeyen bir Base App bağlanma denemesi/popup'ı
   // tetikler. Bunu kapatıp reconnect'i kendimiz kontrollü şekilde yapıyoruz:
   // gerçekten bir mini-app içinde değilsek farcasterMiniApp'i hariç tutuyoruz.
+  //
+  // DİKKAT — reconnect, wagmi'nin hydration'ı bittikten SONRA çalışmalı.
+  // ssr: true iken <Hydrate> store'u async rehydrate ediyor ve EIP-6963 ile
+  // keşfedilen cüzdan connector'larını (MetaMask "io.metamask", Rabby,
+  // Coinbase eklentisi…) config.connectors'a ancak bu bittikten sonra
+  // ekliyor; hemen ardından da storage'dan gelen connections'ı sıfırlıyor.
+  // Erken reconnect edersek bu connector'lar listede olmuyor ve kullanıcı her
+  // sayfa yenilemesinde cüzdanı yeniden bağlamak zorunda kalıyor (window.ethereum
+  // MetaMask değilken RainbowKit MetaMask'e io.metamask üzerinden bağlanıyor).
   useEffect(() => {
     (async () => {
+      // wagmi'nin store tipi buradaki zustand sürümüyle `never` çözülüyor;
+      // kullandığımız iki persist metodunu yerel olarak tipliyoruz.
+      const persist = (
+        config._internal.store as unknown as {
+          persist?: {
+            hasHydrated: () => boolean;
+            onFinishHydration: (fn: () => void) => () => void;
+          };
+        }
+      ).persist;
+      if (persist && !persist.hasHydrated()) {
+        await new Promise<void>((resolve) => {
+          // Storage okunamazsa hydration listener'ı hiç tetiklenmeyebilir —
+          // reconnect sonsuza kadar beklemesin.
+          const timer = setTimeout(done, 3000);
+          const unsubscribe = persist.onFinishHydration(done);
+          function done() {
+            clearTimeout(timer);
+            unsubscribe();
+            resolve();
+          }
+        });
+      }
+      // onFinishHydration, <Hydrate>'in onMount'u EIP-6963 connector'larını
+      // eklemeden ve connections'ı sıfırlamadan hemen önce tetikleniyor —
+      // onun da bitmesi için bir makro-tick bekle.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
       let isMiniApp = false;
       try {
         isMiniApp = await sdk.isInMiniApp();
