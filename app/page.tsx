@@ -26,6 +26,7 @@ import { Attribution } from "ox/erc8021";
 import { sdk } from "@farcaster/miniapp-sdk";
 import Link from "next/link";
 import SiteHeader from "@/app/components/SiteHeader";
+import CollectionSwitcher from "@/app/components/CollectionSwitcher";
 import { FAINT, GOLD, GREEN, HAIRLINE, INK, IVORY, MUTED, PLINTH, RED, SANS, SERIF, smallCaps } from "@/app/lib/theme";
 import Footer from "@/app/components/Footer";
 import LotStats from "@/app/components/LotStats";
@@ -2109,6 +2110,7 @@ export default function BetaPage() {
 
       <main className="max-w-6xl mx-auto px-5 sm:px-8">
         <NetworkSwitcher current="base" />
+        <CollectionSwitcher className="pt-2" />
         {/* Bid first on mobile; artwork left, bid and sign right on desktop. */}
         <div className="grid grid-cols-1 lg:grid-cols-[1.12fr_1fr] gap-6 lg:gap-x-10 pt-7 lg:pt-10 items-start">
               <article

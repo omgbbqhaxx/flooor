@@ -2,6 +2,7 @@
 
 import { toast } from "sonner";
 import SiteHeader from "@/app/components/SiteHeader";
+import CollectionSwitcher from "@/app/components/CollectionSwitcher";
 import { FAINT, GOLD, GREEN, HAIRLINE, INK, IVORY, MUTED, PLINTH, RED, SANS, SERIF, smallCaps } from "@/app/lib/theme";
 import { EpochTimeline } from "@/app/components/EpochTimeline";
 import Footer from "@/app/components/Footer";
@@ -1580,6 +1581,13 @@ export default function WarpletsPage() {
   })();
   const bulkClaimReady = !isSignPhase && bulkEligibleCount > 0;
 
+  // Kuyruk likiditesi: duran tüm tekliflerde kilitli ETH (unitPrice × qty
+  // toplamı — kontrattaki totalEscrow ile aynı)
+  const queueLiquidityEth = formatEther(
+    bidQueue.reduce((sum, b) => sum + b.unitPrice * b.qty, BigInt(0)),
+  );
+  const queueLiquidityUsd = toUsd(queueLiquidityEth);
+
   // Kuyruk satırı: sıra, teklif veren (basename/kısa adres), birim fiyat, kalan adet
   const renderBidRow = (b: QueuedBid, i: number) => {
     const key = b.bidder.toLowerCase();
@@ -1902,8 +1910,9 @@ export default function WarpletsPage() {
       <SiteHeader collectionUrl="https://opensea.io/collection/vrnouns" soundOn={soundOn} onToggleSound={toggleSound} dailyTreasury={fmtEth(dailyVault)} />
 
       <main className="max-w-6xl mx-auto px-5 sm:px-8">
+        <CollectionSwitcher current="warplets" className="pt-5 lg:pt-6" />
         {/* Lot hero */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1.12fr_1fr] gap-12 lg:gap-16 pt-12 lg:pt-16 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.12fr_1fr] gap-12 lg:gap-16 pt-7 lg:pt-10 items-start">
           {/* Artwork */}
           <div className="lg:sticky lg:top-28">
             <div className="flex items-center justify-center">
@@ -2138,9 +2147,28 @@ export default function WarpletsPage() {
                   {/* Kuyruktaki teklifler — ilk 3, tamamı modalda */}
                   {bidQueue.length > 0 && (
                     <div className="mt-8">
-                      <div className="flex items-baseline justify-between">
-                        <p style={smallCaps}>Bids in queue</p>
-                        <span className="tabular-nums text-xs" style={{ color: FAINT }}>{bidQueue.length}</span>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="shrink-0 whitespace-nowrap" style={smallCaps}>Bids in queue</p>
+                        {/* Adet + kuyruktaki toplam likidite (ETH ve USD); dar ekranda
+                            parçalar arasından kırılır, parçaların içi bölünmez */}
+                        <span
+                          className="tabular-nums text-right text-xs"
+                          style={{ color: FAINT }}
+                          title="Total ETH held in the bid queue"
+                        >
+                          <span className="whitespace-nowrap">
+                            {bidQueue.length} {bidQueue.length === 1 ? "bid" : "bids"}
+                          </span>{" "}
+                          <span className="whitespace-nowrap">
+                            · <span style={{ color: INK, fontWeight: 600 }}>Ξ {fmtEth(queueLiquidityEth)}</span>
+                          </span>
+                          {queueLiquidityUsd && (
+                            <>
+                              {" "}
+                              <span className="whitespace-nowrap" style={{ color: MUTED }}>· {queueLiquidityUsd}</span>
+                            </>
+                          )}
+                        </span>
                       </div>
                       <ul className="mt-2">{bidQueue.slice(0, 3).map(renderBidRow)}</ul>
                       {bidQueue.length > 3 && (
