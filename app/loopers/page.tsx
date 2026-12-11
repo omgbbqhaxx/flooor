@@ -30,7 +30,7 @@ import {
 } from "viem";
 import { Attribution } from "ox/erc8021";
 import { sdk } from "@farcaster/miniapp-sdk";
-import { Newsreader, Inter } from "next/font/google";
+import { Playfair_Display, Inter } from "next/font/google";
 import confetti from "canvas-confetti";
 
 import LOOPERS_ABI from "@/app/abi/loopers.json";
@@ -38,18 +38,12 @@ import NFT_ABI from "@/app/abi/nft.json";
 import { scanOwnedTokenIds } from "@/app/lib/scanOwnedTokenIds";
 import { HoloFrame } from "@/app/components/HoloFrame";
 
-// Newsreader: next/font'ta `axes` yalnızca variable weight ile tanımlanabiliyor;
-// variable aralık (200–800) 400/500/600'ü kapsıyor ve opsz eksenini de getiriyor.
-const newsreader = Newsreader({
-  subsets: ["latin", "latin-ext"],
-  weight: "variable",
+const playfair = Playfair_Display({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
   style: ["normal", "italic"],
-  axes: ["opsz"],
-  display: "swap",
   variable: "--font-serif",
 });
-// Başlıklarda Display optik boyutu.
-const SERIF_DISPLAY = { ...SERIF, fontVariationSettings: '"opsz" 72' } as const;
 const inter = Inter({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
@@ -263,7 +257,12 @@ const flushPendingChime = () => {
   }
 };
 
-const CONTRACT_ADDR = "0xD3706917c71b1A81CeCc31311C6B41eac344DDb5" as const;
+// Çoklu teklif kuyruklu market (bkz. contracts/mainnetcontracts/basquiat/loopers.sol):
+// teklif placeBatchBid(qty, unitPrice), satış sellToHighest(tokenId, acceptedPrice)
+const CONTRACT_ADDR = "0xA89A3c43d5C192603a3575a1770FD1185430e563" as const;
+// Kontrattaki MAX_BID_QTY ile aynı
+const MAX_BID_QTY = 100;
+type QueuedBid = { bidder: string; unitPrice: bigint; qty: bigint };
 
 // Önerilen teklif: kontratın nextMinBid'i (top × 1.02) üstüne ~%0.1 pay → top × ~1.021.
 // 6 ondalığa YUKARI yuvarlanır (+1 adım); aşağı yuvarlama "Bid too low" revert'ine yol açardı.
@@ -410,6 +409,14 @@ export default function LoopersPage() {
   const { switchChainAsync } = useSwitchChain();
 
   const [bidInput, setBidInput] = useState("");
+  // placeBatchBid adedi (kontrat: 1-MAX_BID_QTY); bidInput adet başı fiyat
+  const [bidQty, setBidQty] = useState(1);
+  // sellToHighest'e acceptedPrice olarak giden en yüksek teklif (wei)
+  const currentBidWeiRef = useRef<bigint>(BigInt(0));
+  const [bidQueue, setBidQueue] = useState<QueuedBid[]>([]);
+  const [bidderNames, setBidderNames] = useState<Record<string, string>>({});
+  const bidderNameRequested = useRef<Set<string>>(new Set());
+  const [showAllBids, setShowAllBids] = useState(false);
   const [bidError, setBidError] = useState(false);
   const [phaseInfo, setPhaseInfo] = useState<PhaseInfo | null>(null);
   const [remainingTimeDisplay, setRemainingTimeDisplay] = useState<number>(0);
@@ -662,8 +669,48 @@ export default function LoopersPage() {
     }
   }, [config]);
 
+  const getBidQueue = useCallback(async () => {
+    if (!IS_DEPLOYED) return;
+    try {
+      const rows = (await retryWithBackoff(async () => {
+        return (await readContract(config, {
+          address: CONTRACT_ADDR,
+          abi: LOOPERS_ABI,
+          functionName: "getAllBids",
+          args: [],
+          chainId: base.id,
+        })) as readonly QueuedBid[];
+      })) as readonly QueuedBid[];
+      setBidQueue(rows.map((r) => ({ bidder: r.bidder, unitPrice: r.unitPrice, qty: r.qty })));
+      // Basename'leri arka planda, adres başına bir kez çöz
+      for (const r of rows) {
+        const key = r.bidder.toLowerCase();
+        if (bidderNameRequested.current.has(key)) continue;
+        bidderNameRequested.current.add(key);
+        void (async () => {
+          try {
+            const name = (await readContract(config, {
+              address: BASENAME_L2_RESOLVER_ADDRESS,
+              abi: L2_RESOLVER_ABI,
+              functionName: "name",
+              args: [convertReverseNodeToBytes(r.bidder as Address, base.id)],
+              chainId: base.id,
+            })) as string;
+            if (name) setBidderNames((prev) => ({ ...prev, [key]: name }));
+          } catch {
+            // basename yok — kısaltılmış adres gösterilir
+          }
+        })();
+      }
+    } catch (error) {
+      // Geçici RPC hatasında mevcut listeyi koru
+      console.error("Error getting bid queue:", error);
+    }
+  }, [config]);
+
   const getCurrentBid = useCallback(async () => {
     if (!IS_DEPLOYED) return;
+    void getBidQueue();
     try {
       const activeBidAmount = (await retryWithBackoff(async () => {
         return (await readContract(config, {
@@ -673,11 +720,12 @@ export default function LoopersPage() {
           args: [],
         })) as bigint;
       })) as bigint;
+      currentBidWeiRef.current = activeBidAmount;
       setCurrentBid(parseFloat(formatEther(activeBidAmount)).toFixed(8));
     } catch (error) {
       console.error("Error getting current bid:", error);
     }
-  }, [config]);
+  }, [config, getBidQueue]);
 
   const getActiveBidder = useCallback(async () => {
     if (!IS_DEPLOYED) return;
@@ -1093,8 +1141,8 @@ export default function LoopersPage() {
             ) {
               toast.warning(
                 typeof args.refundAmount === "bigint"
-                  ? `You've been outbid — Ξ${fmtEth(formatEther(args.refundAmount))} returned to your wallet.`
-                  : "You've been outbid — your ETH has been returned.",
+                  ? `Your bid dropped out of the queue — Ξ${fmtEth(formatEther(args.refundAmount))} returned to your wallet.`
+                  : "Your bid dropped out of the queue — your ETH has been returned.",
                 { duration: 8000 },
               );
             }
@@ -1119,9 +1167,9 @@ export default function LoopersPage() {
           getChainMinBid();
         } else if (lastBid) {
           // Yalnızca bid varsa son bid'in arg'ları anında yansıtılabilir
-          if (typeof lastBid.amount === "bigint") {
-            setCurrentBid(parseFloat(formatEther(lastBid.amount)).toFixed(8));
-          }
+          // BidPlaced.amount toplam tutar (unitPrice × qty), birim fiyat
+          // değil — çoklu adetli tekliflerde yanlış göstermesin diye zincirden oku
+          getCurrentBid();
           if (lastBid.bidder) {
             setActiveBidder(lastBid.bidder);
             setActiveBidderName(
@@ -1218,21 +1266,46 @@ export default function LoopersPage() {
       return;
     }
     const trimmedInput = (bidInput || "").trim();
-    const minRequired = parseFloat(chainNextMinBid) || 0;
+    // Göndermeden önce nextMinBid'i zincirden taze oku (araya başka bid girmiş olabilir), wei cinsinden karşılaştır.
+    let minRequiredWei: bigint;
+    try {
+      minRequiredWei = (await readContract(config, {
+        address: CONTRACT_ADDR,
+        abi: LOOPERS_ABI,
+        functionName: "nextMinBid",
+        args: [],
+        chainId: base.id,
+      })) as bigint;
+    } catch {
+      minRequiredWei = parseEther((chainNextMinBid || "0") as `${string}`);
+    }
+    const minRequiredStr = ceilTo6(minRequiredWei);
+    setChainNextMinBid(minRequiredStr);
     let effectiveBidInput = trimmedInput;
     if (!trimmedInput) {
-      // No amount typed — auto-fill with the minimum required bid.
-      effectiveBidInput = minRequired.toFixed(6);
+      // No amount typed — auto-fill with the minimum required bid (rounded up).
+      effectiveBidInput = minRequiredStr;
       setBidInput(effectiveBidInput);
-    } else if (parseFloat(trimmedInput) < minRequired) {
-      setBidInput("");
-      setBidError(true);
-      return;
+    } else {
+      let typedWei: bigint;
+      try {
+        typedWei = parseEther(trimmedInput as `${string}`);
+      } catch {
+        setBidError(true);
+        return;
+      }
+      if (typedWei < minRequiredWei) {
+        setBidInput(minRequiredStr);
+        setBidError(true);
+        return;
+      }
     }
     setIsBidding(true);
     try {
       await ensureBase();
-      const value = parseEther(effectiveBidInput as `${string}`);
+      const unitPrice = parseEther(effectiveBidInput as `${string}`);
+      const qty = Math.min(Math.max(Math.floor(bidQty) || 1, 1), MAX_BID_QTY);
+      const value = unitPrice * BigInt(qty); // msg.value = unitPrice × quantity
       const balance = await getBalance(config, { address });
       if (balance.value < value) {
         toast.error("Insufficient balance to place this bid.", {
@@ -1251,8 +1324,8 @@ export default function LoopersPage() {
       const txHash = await writeContract(config, {
         address: CONTRACT_ADDR,
         abi: LOOPERS_ABI,
-        functionName: "placeBid",
-        args: [],
+        functionName: "placeBatchBid",
+        args: [BigInt(qty), unitPrice],
         value,
         dataSuffix: DATA_SUFFIX,
       });
@@ -1263,9 +1336,10 @@ export default function LoopersPage() {
       fireConfetti();
       setSharePrompt({
         type: "bid",
-        text: `Just placed a bid of Ξ${fmtEth(effectiveBidInput)} on a Looper at flooor.fun 🔨\n\nIf someone outbids me, my ETH comes right back — no risk, no lockup.\n\nRoyalties to the community.`,
+        text: `Just placed a bid of Ξ${fmtEth(effectiveBidInput)}${qty > 1 ? ` each on ${qty} Loopers` : " on a Looper"} at flooor.fun 🔨\n\nMy bid stays in the queue and earns a cut of every sale until it fills — no risk, no lockup.\n\nRoyalties to the community.`,
       });
       setBidInput("");
+      setBidQty(1);
       setTimeout(() => {
         getCurrentBid();
         getActiveBidder();
@@ -1284,7 +1358,7 @@ export default function LoopersPage() {
     } finally {
       setIsBidding(false);
     }
-  }, [config, ensureBase, bidInput, address, connectedChain, getCurrentBid, getActiveBidder, getChainMinBid, chainNextMinBid, fmtEth, isBidding]);
+  }, [config, ensureBase, bidInput, address, connectedChain, getCurrentBid, getActiveBidder, getChainMinBid, chainNextMinBid, fmtEth, isBidding, bidQty]);
 
   const handleMint = useCallback(
     async (qty: number) => {
@@ -1697,6 +1771,50 @@ export default function LoopersPage() {
   })();
   const bulkClaimReady = !isSignPhase && bulkEligibleCount > 0;
 
+  // Kuyruk satırı: sıra, teklif veren (basename/kısa adres), birim fiyat, kalan adet
+  const renderBidRow = (b: QueuedBid, i: number) => {
+    const key = b.bidder.toLowerCase();
+    const isYou = !!address && key === address.toLowerCase();
+    const label = bidderNames[key] || `${b.bidder.slice(0, 6)}…${b.bidder.slice(-4)}`;
+    const unit = formatEther(b.unitPrice);
+    return (
+      <li
+        key={`${key}-${i}`}
+        className="flex items-center justify-between gap-3 py-3"
+        style={{ borderTop: i === 0 ? "none" : `1px solid ${HAIRLINE}` }}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="tabular-nums text-xs" style={{ color: FAINT, minWidth: "18px" }}>{i + 1}</span>
+          <a
+            href={`https://basescan.org/address/${b.bidder}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="truncate text-sm underline-offset-4 hover:underline"
+            style={{ ...SANS, color: INK }}
+          >
+            {label}
+          </a>
+          {isYou && (
+            <span className="shrink-0 px-1.5 py-0.5 text-[10px] uppercase tracking-wider" style={{ color: GOLD, border: `1px solid ${GOLD}` }}>
+              You
+            </span>
+          )}
+          {i === 0 && (
+            <span className="hidden shrink-0 text-[10px] uppercase tracking-wider sm:inline" style={{ color: GREEN }}>
+              Next to fill
+            </span>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          <span className="tabular-nums text-sm" style={{ ...SANS, color: INK, fontWeight: 600 }}>Ξ {fmtEth(unit)}</span>
+          {b.qty > BigInt(1) && (
+            <span className="ml-1.5 tabular-nums text-xs" style={{ color: MUTED }}>× {b.qty.toString()}</span>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   const handleShare = useCallback(
     async (platform: "x" | "farcaster") => {
       if (!sharePrompt) return;
@@ -1765,6 +1883,7 @@ export default function LoopersPage() {
               market: CONTRACT_ADDR,
               tokenId,
               dataSuffix: DATA_SUFFIX,
+              acceptedPrice: currentBidWeiRef.current,
             });
         if (batched === false) return;
         if (batched === null) {
@@ -1786,7 +1905,7 @@ export default function LoopersPage() {
             address: CONTRACT_ADDR,
             abi: LOOPERS_ABI,
             functionName: "sellToHighest",
-            args: [tokenId],
+            args: [tokenId, currentBidWeiRef.current],
             dataSuffix: DATA_SUFFIX,
           });
           // Hash ≠ onay: iptal/revert'te başarı akışı (share, konfeti) çalışmasın
@@ -1968,7 +2087,7 @@ export default function LoopersPage() {
 
   return (
     <div
-      className={`${newsreader.variable} ${inter.variable}`}
+      className={`${playfair.variable} ${inter.variable}`}
       style={{ minHeight: "100vh", color: INK }}
     >
       {/* Header */}
@@ -1998,7 +2117,7 @@ export default function LoopersPage() {
                       />
                       <path fill="#fff" d="M9.6 14.9L6.3 11.6l1.1-1.1 2.2 2.2 5-5 1.1 1.1z" />
                     </svg>
-                    <span style={{ ...SERIF_DISPLAY, fontWeight: 500, fontSize: 26, color: INK }}>
+                    <span style={{ ...SERIF, fontWeight: 500, fontSize: 26, color: INK }}>
                       Loopers
                     </span>
                   </span>
@@ -2085,7 +2204,7 @@ export default function LoopersPage() {
                     <p
                       className="mt-2 tabular-nums"
                       style={{
-                        ...SERIF_DISPLAY,
+                        ...SERIF,
                         fontWeight: 500,
                         fontSize: "clamp(28px, 3.4vw, 44px)",
                         lineHeight: 1.1,
@@ -2138,7 +2257,7 @@ export default function LoopersPage() {
                   <>
                   <div className={`min-w-0 ${hasBid ? "active-bid-aura" : ""}`}>
                     <p style={smallCaps}>Current Bid</p>
-                    <p className={`mt-2 tabular-nums leading-tight ${hasBid ? "active-bid-amount" : ""}`} style={{ ...SERIF_DISPLAY, fontSize: "clamp(30px, 4vw, 52px)", overflowWrap: "anywhere" }}>Ξ {fmtEth(currentBid)}</p>
+                    <p className={`mt-2 tabular-nums leading-tight ${hasBid ? "active-bid-amount" : ""}`} style={{ ...SERIF, fontSize: "clamp(30px, 4vw, 52px)", overflowWrap: "anywhere" }}>Ξ {fmtEth(currentBid)}</p>
                     {hasBid && toUsd(currentBid) && <p className="mt-1 text-xs" style={{ color: MUTED }}>{toUsd(currentBid)}</p>}
                     {hasBid && <a href={`https://basescan.org/address/${activeBidder}`} target="_blank" rel="noopener noreferrer"
                       className="text-xs underline underline-offset-4" style={{ color: MUTED }}>
@@ -2146,13 +2265,13 @@ export default function LoopersPage() {
                     </a>}
                   </div>
 
-                  {/* Outbid notice */}
+                  {/* Top spot notice */}
                   {hasBid && (
                     <div className="mt-8 px-4 py-3 flex items-start gap-3" style={{ backgroundColor: PLINTH, border: `1px solid ${HAIRLINE}` }}>
                       <span style={{ color: MUTED, fontSize: "13px", lineHeight: 1.5, ...SANS }}>
-                        Current bid is Ξ {fmtEth(currentBid)} — you must bid at
-                        least <strong>Ξ {minOutbidAmount.toFixed(6)}</strong> to
-                        outbid.
+                        Top bid is Ξ {fmtEth(currentBid)} — bid at least{" "}
+                        <strong>Ξ {minOutbidAmount.toFixed(6)}</strong> to take the
+                        top spot.
                       </span>
                     </div>
                   )}
@@ -2174,7 +2293,43 @@ export default function LoopersPage() {
                       style={{ ...SANS, color: INK, backgroundColor: "#F2ECE0", border: "none" }}
                       value={bidInput}
                       onChange={handleBidInputChange}
+                      aria-label="Bid per NFT (ETH)"
                     />
+                    {/* Adet — placeBatchBid(quantity, unitPrice) */}
+                    <div className="flex shrink-0 items-center" style={{ backgroundColor: "#F2ECE0", borderLeft: `1px solid ${HAIRLINE}` }}>
+                      <button
+                        type="button"
+                        onClick={() => setBidQty((q) => Math.max(1, q - 1))}
+                        disabled={bidQty <= 1}
+                        aria-label="Decrease quantity"
+                        className="h-full px-2.5 text-lg disabled:opacity-30"
+                        style={{ ...SANS, color: INK }}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Quantity"
+                        value={bidQty}
+                        onChange={(e) => {
+                          const n = parseInt(e.target.value.replace(/\D/g, ""), 10);
+                          setBidQty(Number.isFinite(n) ? Math.min(Math.max(n, 1), MAX_BID_QTY) : 1);
+                        }}
+                        className="w-9 text-center text-lg tabular-nums focus:outline-none"
+                        style={{ ...SANS, color: INK, backgroundColor: "transparent", border: "none" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setBidQty((q) => Math.min(MAX_BID_QTY, q + 1))}
+                        disabled={bidQty >= MAX_BID_QTY}
+                        aria-label="Increase quantity"
+                        className="h-full px-2.5 text-lg disabled:opacity-30"
+                        style={{ ...SANS, color: INK }}
+                      >
+                        +
+                      </button>
+                    </div>
                     <button
                       onClick={handleBid}
                       disabled={isBidding}
@@ -2190,10 +2345,19 @@ export default function LoopersPage() {
                       {isBidding ? "Placing…" : "Place Bid"}
                     </button>
                   </div>
+                  {bidQty > 1 && (
+                    <p className="mt-2 text-xs tabular-nums" style={{ color: MUTED }}>
+                      {bidQty} NFTs × Ξ {fmtEth(bidInput || minOutbidAmount.toFixed(6))} ={" "}
+                      <strong style={{ color: INK }}>
+                        Ξ {fmtEth(String((parseFloat(bidInput) || minOutbidAmount) * bidQty))}
+                      </strong>{" "}
+                      held in the queue until filled
+                    </p>
+                  )}
                   <p className="mt-3 text-xs" style={{ color: FAINT }}>
                     {hasBid ? (
                       <>
-                        Minimum outbid Ξ{" "}
+                        Next bid at least Ξ{" "}
                         <button
                           type="button"
                           onClick={() => setBidInput(minOutbidAmount.toFixed(6))}
@@ -2202,8 +2366,8 @@ export default function LoopersPage() {
                         >
                           {minOutbidAmount.toFixed(6)}
                         </button>{" "}
-                        — if someone outbids you, your ETH is returned
-                        automatically.
+                        — your bid earns a cut of every sale while it waits in the
+                        queue.
                       </>
                     ) : (
                       <>
@@ -2216,11 +2380,32 @@ export default function LoopersPage() {
                         >
                           {minOutbidAmount.toFixed(6)}
                         </button>{" "}
-                        — if someone outbids you, your ETH is returned
-                        automatically. Every sale feeds the vault.
+                        — your bid earns a cut of every sale while it waits in the
+                        queue. Every sale feeds the vault.
                       </>
                     )}
                   </p>
+
+                  {/* Kuyruktaki teklifler — ilk 3, tamamı modalda */}
+                  {bidQueue.length > 0 && (
+                    <div className="mt-8">
+                      <div className="flex items-baseline justify-between">
+                        <p style={smallCaps}>Bids in queue</p>
+                        <span className="tabular-nums text-xs" style={{ color: FAINT }}>{bidQueue.length}</span>
+                      </div>
+                      <ul className="mt-2">{bidQueue.slice(0, 3).map(renderBidRow)}</ul>
+                      {bidQueue.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllBids(true)}
+                          className="mt-2 text-xs underline underline-offset-4"
+                          style={{ color: MUTED }}
+                        >
+                          View all {bidQueue.length} bids
+                        </button>
+                      )}
+                    </div>
+                  )}
                   </>
                   )}
                 </section>
@@ -2228,7 +2413,7 @@ export default function LoopersPage() {
                 {/* Sign & earn — vault metrikleri eser görselinin altındaki haplarda */}
                 <section className="mt-6 min-w-0 p-5 sm:p-7" style={{ border: `1px solid ${HAIRLINE}`, backgroundColor: "rgba(255,255,255,0.22)" }}>
                   <p style={smallCaps}>{bulkClaimReady ? "Claim your daily share" : "Sign & earn"}</p>
-                  <h2 className="mt-2 mb-5" style={{ ...SERIF_DISPLAY, fontWeight: 500, fontSize: "20px", lineHeight: 1.3 }}>{bulkClaimReady ? "Your share is ready." : "Sign your NFTs. Claim daily ETH."}</h2>
+                  <h2 className="mt-2 mb-5" style={{ ...SERIF, fontWeight: 500, fontSize: "20px", lineHeight: 1.3 }}>{bulkClaimReady ? "Your share is ready." : "Sign your NFTs. Claim daily ETH."}</h2>
                   {/* Faz geri sayımı + 24 saatlik döngü çizelgesi — ana sayfayla birebir */}
                   <div className="mb-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -2307,7 +2492,7 @@ export default function LoopersPage() {
             </div>
             <h2
               className="mt-3"
-              style={{ ...SERIF_DISPLAY, fontWeight: 500, fontSize: "clamp(26px, 3vw, 36px)" }}
+              style={{ ...SERIF, fontWeight: 500, fontSize: "clamp(26px, 3vw, 36px)" }}
             >
               NFTs in your wallet
             </h2>
@@ -2373,6 +2558,39 @@ export default function LoopersPage() {
 
       </main>
 
+
+      {/* Tüm kuyruk modalı */}
+      {showAllBids && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center px-4"
+          style={{ backgroundColor: "rgba(26,26,26,0.5)" }}
+          onClick={() => setShowAllBids(false)}
+        >
+          <div
+            className="w-full"
+            style={{ maxWidth: "440px", backgroundColor: IVORY, border: `1px solid ${HAIRLINE}` }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-baseline justify-between px-6 pt-6">
+              <p style={{ ...SERIF, fontSize: "20px" }}>Bids in queue</p>
+              <button
+                type="button"
+                onClick={() => setShowAllBids(false)}
+                aria-label="Close"
+                style={{ ...SANS, fontSize: "18px", color: MUTED, lineHeight: 1 }}
+              >
+                ×
+              </button>
+            </div>
+            <p className="px-6 pt-2" style={{ ...SANS, fontSize: "12px", color: MUTED, lineHeight: 1.6 }}>
+              Highest first. Each sale fills the top bid; the rest stay in the queue.
+            </p>
+            <ul className="mt-3 overflow-y-auto px-6 pb-6" style={{ maxHeight: "60vh" }}>
+              {bidQueue.map(renderBidRow)}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* Send confirmation modal */}
       {pendingSendTokenId !== null && (
