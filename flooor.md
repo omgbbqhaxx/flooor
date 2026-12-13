@@ -3,7 +3,7 @@ title: "flooor.fun Plugin"
 description: "Query live auction state and submit bids, sign, claim, and settle NFT auctions on flooor.fun using Base MCP send_calls and chain_rpc_request."
 tags: [nft, auction, marketplace, base]
 name: flooor
-version: 0.3.0
+version: 0.4.0
 integration: onchain-only
 chains: [base]
 risk: [irreversible]
@@ -18,12 +18,12 @@ risk: [irreversible]
 
 flooor.fun runs a perpetual NFT auction on Base. Each epoch:
 
-1. Users place ETH bids — the highest bidder at settlement wins the NFT.
+1. Users place ETH bids into a queue (up to 50 standing bids, each for 1–100 NFTs at a unit price). Every new bid must beat the top bid by at least 2%; each sale fills the top bid, and the rest stay in the queue.
 2. NFT holders sign during the sign phase to register their participation.
 3. After the sign phase, NFT holders claim their share of the accumulated fee pool.
-4. The NFT owner settles the auction by calling `sellToHighest`, receiving 95% of the winning bid. Of the 5% fee, 4.5% goes to the community pool and 0.5% to the protocol.
+4. An NFT owner sells into the top bid by calling `sellToHighest`, receiving 95% of the top bid's unit price. Of the 5% fee, 2% goes to the community pool, 2% is shared instantly among the other bids waiting in the queue (weighted by the ETH they hold; it goes to the pool when there are none) and 1% to the protocol.
 
-**Contract:** `0xD53292182A342953f446CD4D10Dc177776044306` on Base
+**Contract:** `0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59` on Base
 **NFT Collection:** resolved at runtime via `collectionId()` read
 
 No external API is required. All interactions use Base MCP `chain_rpc_request` for reads and `send_calls` for writes.
@@ -39,14 +39,14 @@ For frictionless repeat use — especially `signOrClaim` which runs every epoch 
 1. Open Base Account at `keys.coinbase.com` → Agents / Spend Permissions
 2. Create an agent key (or import the agent's pubkey if provided)
 3. Configure spend policy with these limits:
-   - **Allowed contract:** `0xD53292182A342953f446CD4D10Dc177776044306`
+   - **Allowed contract:** `0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59`
    - **Allowed selectors:** `0x4abd3ac1` (`signOrClaim`)
    - **Max value per call:** `0`
    - **Chain:** Base mainnet
    - **Optional:** daily call limit (e.g. 2 × number of NFTs per day — one sign + one claim per token per epoch)
 4. Sign the delegation transaction in Base Account
 
-**Important:** Do NOT include `0x0d489fd4` (`sellToHighest`) in the agent's allowed selectors. Settlement is irreversible and must remain under explicit user approval.
+**Important:** Do NOT include `0x7466c628` (`sellToHighest`) in the agent's allowed selectors. Settlement is irreversible and must remain under explicit user approval.
 
 **Agent verification (before every write):**
 
@@ -67,7 +67,7 @@ Before executing sign, claim, or sellToHighest, the agent **must** verify the us
 
 Call `chain_rpc_request` with `eth_call`:
 ```json
-{ "to": "0xD53292182A342953f446CD4D10Dc177776044306", "data": "0x3d26bb67" }
+{ "to": "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59", "data": "0x3d26bb67" }
 ```
 Decode result as `address` → this is the NFT collection contract (`collectionId`).
 
@@ -100,8 +100,9 @@ Use Base MCP `chain_rpc_request` → `eth_call` on Base (`chainId: "0x2105"`):
 
 | Field | Selector | Returns |
 |---|---|---|
-| Highest bid amount | `0xf6535778` | `uint256` wei → divide by 1e18 for ETH |
-| Highest bidder | `0x16338ce2` | `address` |
+| Top bid unit price | `0xf6535778` | `uint256` wei → divide by 1e18 for ETH |
+| Top bidder | `0x16338ce2` | `address` |
+| All bids in queue (highest first) | `0x8d0f6da3` | `(address bidder, uint256 unitPrice, uint256 qty)[]` |
 | Next minimum bid | `0xc030b03f` | `uint256` wei |
 | Current epoch ID | `0xeacdc5ff` | `uint256` |
 | Is sign phase active | `0x73c87a52` | `bool` |
@@ -112,7 +113,7 @@ Call format:
 {
   "method": "eth_call",
   "params": [
-    { "to": "0xD53292182A342953f446CD4D10Dc177776044306", "data": "<selector>" },
+    { "to": "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59", "data": "<selector>" },
     "latest"
   ],
   "chainId": "0x2105"
@@ -138,8 +139,8 @@ User intent: *"Sign", "Sign for this epoch", "Participate in current epoch"*
 {
   "chain": "base",
   "calls": [
-    { "to": "0xD53292182A342953f446CD4D10Dc177776044306", "data": "0x4abd3ac1" + "<tokenId #1 as 32-byte zero-padded hex>", "value": "0x0" },
-    { "to": "0xD53292182A342953f446CD4D10Dc177776044306", "data": "0x4abd3ac1" + "<tokenId #2 as 32-byte zero-padded hex>", "value": "0x0" }
+    { "to": "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59", "data": "0x4abd3ac1" + "<tokenId #1 as 32-byte zero-padded hex>", "value": "0x0" },
+    { "to": "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59", "data": "0x4abd3ac1" + "<tokenId #2 as 32-byte zero-padded hex>", "value": "0x0" }
   ]
 }
 ```
@@ -163,8 +164,8 @@ User intent: *"Claim my reward", "Claim my share", "Collect my earnings", "Claim
 {
   "chain": "base",
   "calls": [
-    { "to": "0xD53292182A342953f446CD4D10Dc177776044306", "data": "0x4abd3ac1" + "<tokenId #1 as 32-byte zero-padded hex>", "value": "0x0" },
-    { "to": "0xD53292182A342953f446CD4D10Dc177776044306", "data": "0x4abd3ac1" + "<tokenId #2 as 32-byte zero-padded hex>", "value": "0x0" }
+    { "to": "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59", "data": "0x4abd3ac1" + "<tokenId #1 as 32-byte zero-padded hex>", "value": "0x0" },
+    { "to": "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59", "data": "0x4abd3ac1" + "<tokenId #2 as 32-byte zero-padded hex>", "value": "0x0" }
   ]
 }
 ```
@@ -178,25 +179,34 @@ Confirm success via `get_request_status` after submission.
 User intent: *"Settle the auction", "Sell my NFT", "Sell to highest bidder", "Close the auction"*
 
 This is the primary settlement function. When called by the NFT owner, it:
-- Transfers the NFT to the highest bidder
-- Sends 95% of the winning bid to the seller
-- Adds 4.5% to the community pool and sends 0.5% to the protocol
+- Transfers the NFT to the top bidder in the queue (one unit of the top bid is filled)
+- Sends 95% of the top bid's unit price to the seller
+- Adds 2% to the community pool, shares 2% among the other queued bids and sends 1% to the protocol
+
+`sellToHighest(tokenId, acceptedPrice)` reverts with `price below accepted` if the top bid has dropped below `acceptedPrice` (e.g. someone else sold into it first). The market must be approved for the token, otherwise it reverts with `Approve token to contract first`.
 
 **Always requires explicit user approval — never auto-executed even when an agent wallet is in session.**
 
 1. Run Pre-check → resolve token IDs. With exactly 1 NFT, use it automatically; with several, ask the user which one to sell.
 2. Read current auction state: show `activebidAM` (in ETH) and `activeBidder` so user knows what they will receive.
-3. Confirm with user: *"Settle auction for token [tokenId]? You will receive [amount] ETH (95% of the winning bid)."*
-4. On confirmation, submit via Base MCP `send_calls`:
+3. Confirm with user: *"Sell token [tokenId] to the top bid? You will receive [amount] ETH (95% of the top bid)."*
+4. On confirmation, submit via Base MCP `send_calls` — approve the market for the token, then sell, in one batch. Use the `activebidAM` value from step 2 (in wei) as `acceptedPrice`:
 
 ```json
 {
   "chain": "base",
-  "calls": [{
-    "to": "0xD53292182A342953f446CD4D10Dc177776044306",
-    "data": "0x0d489fd4" + "<tokenId as 32-byte zero-padded hex>",
-    "value": "0x0"
-  }]
+  "calls": [
+    {
+      "to": "<collectionId>",
+      "data": "0x095ea7b3" + "<market 0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59 as 32-byte zero-padded hex>" + "<tokenId as 32-byte zero-padded hex>",
+      "value": "0x0"
+    },
+    {
+      "to": "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59",
+      "data": "0x7466c628" + "<tokenId as 32-byte zero-padded hex>" + "<acceptedPrice in wei as 32-byte zero-padded hex>",
+      "value": "0x0"
+    }
+  ]
 }
 ```
 
@@ -208,10 +218,10 @@ Surface the approval URL as "Approve Transaction". Confirm success via `get_requ
 
 | User says | Action |
 |---|---|
-| "current bid", "who's winning", "auction status", "what epoch" | Read `activebidAM` + `activeBidder` + `nextMinBid` + `currentEpochId` |
+| "current bid", "who's winning", "auction status", "what epoch", "bid queue" | Read `activebidAM` + `activeBidder` + `nextMinBid` + `currentEpochId` (+ `getAllBids` for the full queue) |
 | "sign", "participate", "sign for epoch" | Pre-check → `isSignPhase` true → check agent wallet → `signOrClaim(tokenId)` (silent if agent in session) |
 | "claim", "claim reward", "collect", "claim pool" | Pre-check → `isSignPhase` false → check agent wallet → `signOrClaim(tokenId)` (silent if agent in session) |
-| "sell", "settle", "sell to highest", "close auction" | Pre-check → show bid amount → confirm → `sellToHighest(tokenId)` (always approval flow) |
+| "sell", "settle", "sell to highest", "close auction" | Pre-check → show top bid → confirm → `approve` + `sellToHighest(tokenId, acceptedPrice)` (always approval flow) |
 | "set up agent", "auto sign", "no more approvals" | Walk user through Agent Wallet setup section |
 
 ---
@@ -223,6 +233,7 @@ Surface the approval URL as "Approve Transaction". Confirm success via `get_requ
 | `activebidAM()` | `0xf6535778` | read | — |
 | `activeBidder()` | `0x16338ce2` | read | — |
 | `nextMinBid()` | `0xc030b03f` | read | — |
+| `getAllBids()` | `0x8d0f6da3` | read | — |
 | `currentEpochId()` | `0xeacdc5ff` | read | — |
 | `isSignPhase()` | `0x73c87a52` | read | — |
 | `poolAccrued()` | `0xd8e84946` | read | — |
@@ -231,7 +242,8 @@ Surface the approval URL as "Approve Transaction". Confirm success via `get_requ
 | `isTokenSigned(uint256,uint256)` | `0x3da097b1` | read | epochStart, tokenId |
 | `isTokenClaimed(uint256,uint256)` | `0x6c4684df` | read | epochStart, tokenId |
 | `signOrClaim(uint256)` | `0x4abd3ac1` | write | tokenId |
-| `sellToHighest(uint256)` | `0x0d489fd4` | write | tokenId |
+| `sellToHighest(uint256,uint256)` | `0x7466c628` | write | tokenId, acceptedPrice |
+| `approve(address,uint256)` [collection] | `0x095ea7b3` | write | market, tokenId |
 | `balanceOf(address)` [collection] | `0x70a08231` | read | owner address |
 | `tokenOfOwnerByIndex(address,uint256)` [collection] | `0x2f745c59` | read | owner, index |
 
