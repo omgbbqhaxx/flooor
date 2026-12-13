@@ -120,9 +120,14 @@ import { bulkSignOrClaim } from "@/app/lib/bulkSignOrClaim";
 import { batchApproveAndSell } from "@/app/lib/approveAndSell";
 import { STOCK, buildStockSwapCall, exactClaimShare, formatStock, quoteStock, stockXMention } from "@/app/lib/claimAsStock";
 
-// v2 (token bazlı çoklu imza) — 2026-10-04. /genesis bilerek v1 0xF6B2…58fF'te kalıyor.
-const CONTRACT_ADDR = "0xD53292182A342953f446CD4D10Dc177776044306" as const;
+// Çoklu teklif kuyruklu market (bkz. contracts/mainnetcontracts/basquiat/vrnouns.sol),
+// 2026-12-13: teklif placeBatchBid(qty, unitPrice), satış sellToHighest(tokenId, acceptedPrice).
+// Önceki v2 (Altai) 0xD532…6044 bırakıldı. /genesis bilerek v1 0xF6B2…58fF'te kalıyor.
+const CONTRACT_ADDR = "0x82E26ADBA6e89079E1451dd6a6596cA5ef5D4E59" as const;
 const COLLECTION_ADDR = "0xbB56a9359DF63014B3347585565d6F80Ac6305fd" as const;
+// Kontrattaki MAX_BID_QTY ile aynı
+const MAX_BID_QTY = 100;
+type QueuedBid = { bidder: string; unitPrice: bigint; qty: bigint };
 // Hisse butonu siyahı; sadece "Claim as <hisse>" butonunda
 const STOCK_BLACK = "#000000";
 
@@ -338,6 +343,14 @@ const convertReverseNodeToBytes = (address: Address, chainId: number) => {
 export default function BetaPage() {
   const { openConnectModal } = useConnectModal();
   const [bidInput, setBidInput] = useState("");
+  // placeBatchBid adedi (kontrat: 1-MAX_BID_QTY); bidInput adet başı fiyat
+  const [bidQty, setBidQty] = useState(1);
+  // sellToHighest'e acceptedPrice olarak giden en yüksek teklif (wei)
+  const currentBidWeiRef = useRef<bigint>(BigInt(0));
+  const [bidQueue, setBidQueue] = useState<QueuedBid[]>([]);
+  const [bidderNames, setBidderNames] = useState<Record<string, string>>({});
+  const bidderNameRequested = useRef<Set<string>>(new Set());
+  const [showAllBids, setShowAllBids] = useState(false);
   const [bidError, setBidError] = useState(false);
   const [isCheckingApproval, setIsCheckingApproval] = useState(false);
   const [nftApprovalStatus, setNftApprovalStatus] = useState<{
@@ -741,7 +754,46 @@ export default function BetaPage() {
     }
   }, [config]);
 
+  const getBidQueue = useCallback(async () => {
+    try {
+      const rows = (await retryWithBackoff(async () => {
+        return (await readContract(config, {
+          address: CONTRACT_ADDR,
+          abi: MARKET_ABI,
+          functionName: "getAllBids",
+          args: [],
+          chainId: base.id,
+        })) as readonly QueuedBid[];
+      })) as readonly QueuedBid[];
+      setBidQueue(rows.map((r) => ({ bidder: r.bidder, unitPrice: r.unitPrice, qty: r.qty })));
+      // Basename'leri arka planda, adres başına bir kez çöz
+      for (const r of rows) {
+        const key = r.bidder.toLowerCase();
+        if (bidderNameRequested.current.has(key)) continue;
+        bidderNameRequested.current.add(key);
+        void (async () => {
+          try {
+            const name = (await readContract(config, {
+              address: BASENAME_L2_RESOLVER_ADDRESS,
+              abi: L2_RESOLVER_ABI,
+              functionName: "name",
+              args: [convertReverseNodeToBytes(r.bidder as Address, base.id)],
+              chainId: base.id,
+            })) as string;
+            if (name) setBidderNames((prev) => ({ ...prev, [key]: name }));
+          } catch {
+            // basename yok — kısaltılmış adres gösterilir
+          }
+        })();
+      }
+    } catch (error) {
+      // Geçici RPC hatasında mevcut listeyi koru
+      console.error("Error getting bid queue:", error);
+    }
+  }, [config]);
+
   const getCurrentBid = useCallback(async () => {
+    void getBidQueue();
     try {
       const activeBidAmount = (await retryWithBackoff(async () => {
         return (await readContract(config, {
@@ -749,13 +801,15 @@ export default function BetaPage() {
           abi: MARKET_ABI,
           functionName: "activebidAM",
           args: [],
+          chainId: base.id,
         })) as bigint;
       })) as bigint;
+      currentBidWeiRef.current = activeBidAmount;
       setCurrentBid(parseFloat(formatEther(activeBidAmount)).toFixed(8));
     } catch (error) {
       console.error("Error getting current bid:", error);
     }
-  }, [config]);
+  }, [config, getBidQueue]);
 
   const getActiveBidder = useCallback(async () => {
     try {
@@ -1173,8 +1227,8 @@ export default function BetaPage() {
             ) {
               toast.warning(
                 typeof args.refundAmount === "bigint"
-                  ? `You've been outbid — Ξ${fmtEth(formatEther(args.refundAmount))} returned to your wallet.`
-                  : "You've been outbid — your ETH has been returned.",
+                  ? `Your bid dropped out of the queue — Ξ${fmtEth(formatEther(args.refundAmount))} returned to your wallet.`
+                  : "Your bid dropped out of the queue — your ETH has been returned.",
                 { duration: 8000 },
               );
             }
@@ -1198,10 +1252,10 @@ export default function BetaPage() {
           getUserNFTs();
           getChainMinBid();
         } else if (lastBid) {
-          // Yalnızca bid varsa son bid'in arg'ları anında yansıtılabilir
-          if (typeof lastBid.amount === "bigint") {
-            setCurrentBid(parseFloat(formatEther(lastBid.amount)).toFixed(8));
-          }
+          // Yalnızca bid varsa son bid'in arg'ları anında yansıtılabilir.
+          // BidPlaced.amount toplam tutar (unitPrice × qty), birim fiyat
+          // değil — çoklu adetli tekliflerde yanlış göstermesin diye zincirden oku
+          getCurrentBid();
           if (lastBid.bidder) {
             setActiveBidder(lastBid.bidder);
             setActiveBidderName(
@@ -1372,7 +1426,24 @@ export default function BetaPage() {
       return;
     }
     const trimmedInput = (bidInput || "").trim();
-    const minRequired = minOutbidAmount;
+    // Göndermeden önce nextMinBid'i zincirden taze oku (araya başka bid girmiş
+    // olabilir); 6 haneye YUKARI yuvarla — aşağı yuvarlama "Bid too low" revert eder.
+    let freshMin = 0;
+    try {
+      const nextWei = (await readContract(config, {
+        address: CONTRACT_ADDR,
+        abi: MARKET_ABI,
+        functionName: "nextMinBid",
+        args: [],
+        chainId: base.id,
+      })) as bigint;
+      const nextEth = parseFloat(formatEther(nextWei));
+      setChainNextMinBid(nextEth);
+      freshMin = Math.ceil(nextEth * 1e6) / 1e6;
+    } catch {
+      // okunamadıysa ekrandaki değerle devam
+    }
+    const minRequired = Math.max(minOutbidAmount, freshMin);
     let effectiveBidInput = trimmedInput;
     if (!trimmedInput) {
       // No amount typed — auto-fill with the minimum required bid.
@@ -1386,7 +1457,9 @@ export default function BetaPage() {
     setIsBidding(true);
     try {
       await ensureBase();
-      const value = parseEther(effectiveBidInput as `${string}`);
+      const unitPrice = parseEther(effectiveBidInput as `${string}`);
+      const qty = Math.min(Math.max(Math.floor(bidQty) || 1, 1), MAX_BID_QTY);
+      const value = unitPrice * BigInt(qty); // msg.value = unitPrice × quantity
       const balance = await getBalance(config, { address });
       if (balance.value < value) {
         toast.error("Insufficient balance to place this bid.", {
@@ -1405,10 +1478,11 @@ export default function BetaPage() {
       const txHash = await writeContract(config, {
         address: CONTRACT_ADDR,
         abi: MARKET_ABI,
-        functionName: "placeBid",
-        args: [],
+        functionName: "placeBatchBid",
+        args: [BigInt(qty), unitPrice],
         value,
         dataSuffix: DATA_SUFFIX,
+        chainId: base.id,
       });
       // Hash ≠ onay: iptal/revert'te başarı akışı (share, konfeti) çalışmasın
       if (!(await awaitTx(config, txHash, base.id))) return;
@@ -1417,9 +1491,10 @@ export default function BetaPage() {
       fireConfetti();
       setSharePrompt({
         type: "bid",
-        text: `Just placed a bid of Ξ${fmtEth(effectiveBidInput)} on a VRNoun at flooor.fun 🔨\n\nIf someone outbids me, my ETH comes right back — no risk, no lockup.\n\nRoyalties to the community.`,
+        text: `Just placed a bid of Ξ${fmtEth(effectiveBidInput)}${qty > 1 ? ` each on ${qty} VRNouns` : " on a VRNoun"} at flooor.fun 🔨\n\nMy bid stays in the queue and earns a cut of every sale until it fills — no risk, no lockup.\n\nRoyalties to the community.`,
       });
       setBidInput("");
+      setBidQty(1);
       setTimeout(() => {
         getCurrentBid();
         getActiveBidder();
@@ -1452,6 +1527,7 @@ export default function BetaPage() {
     getActiveBidder,
     fmtEth,
     isBidding,
+    bidQty,
   ]);
 
   const handleSellNFT = useCallback(
@@ -1485,6 +1561,7 @@ export default function BetaPage() {
               market: CONTRACT_ADDR,
               tokenId,
               dataSuffix: DATA_SUFFIX,
+              acceptedPrice: currentBidWeiRef.current,
             });
         if (batched === false) return;
         if (batched === null) {
@@ -1534,7 +1611,9 @@ export default function BetaPage() {
             address: CONTRACT_ADDR,
             abi: MARKET_ABI,
             functionName: "sellToHighest",
-            args: [tokenId],
+            // acceptedPrice: ekranda görülen en yüksek teklif (wei) — araya
+            // başka bir satış girip fiyat bunun altına düşerse kontrat revert eder
+            args: [tokenId, currentBidWeiRef.current],
             dataSuffix: DATA_SUFFIX,
           });
           // Hash ≠ onay: iptal/revert'te başarı akışı (share, konfeti) çalışmasın
@@ -2003,6 +2082,50 @@ export default function BetaPage() {
       ? `${minBidEth}`
       : minOutbidAmount.toFixed(6);
 
+  // Kuyruk satırı: sıra, teklif veren (basename/kısa adres), birim fiyat, kalan adet
+  const renderBidRow = (b: QueuedBid, i: number) => {
+    const key = b.bidder.toLowerCase();
+    const isYou = !!address && key === address.toLowerCase();
+    const label = bidderNames[key] || `${b.bidder.slice(0, 6)}…${b.bidder.slice(-4)}`;
+    const unit = formatEther(b.unitPrice);
+    return (
+      <li
+        key={`${key}-${i}`}
+        className="flex items-center justify-between gap-3 py-3"
+        style={{ borderTop: i === 0 ? "none" : `1px solid ${HAIRLINE}` }}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="tabular-nums text-xs" style={{ color: FAINT, minWidth: "18px" }}>{i + 1}</span>
+          <a
+            href={`https://basescan.org/address/${b.bidder}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="truncate text-sm underline-offset-4 hover:underline"
+            style={{ ...SANS, color: INK }}
+          >
+            {label}
+          </a>
+          {isYou && (
+            <span className="shrink-0 px-1.5 py-0.5 text-[10px] uppercase tracking-wider" style={{ color: GOLD, border: `1px solid ${GOLD}` }}>
+              You
+            </span>
+          )}
+          {i === 0 && (
+            <span className="hidden shrink-0 text-[10px] uppercase tracking-wider sm:inline" style={{ color: GREEN }}>
+              Next to fill
+            </span>
+          )}
+        </div>
+        <div className="shrink-0 text-right">
+          <span className="tabular-nums text-sm" style={{ ...SANS, color: INK, fontWeight: 600 }}>Ξ {fmtEth(unit)}</span>
+          {b.qty > BigInt(1) && (
+            <span className="ml-1.5 tabular-nums text-xs" style={{ color: MUTED }}>× {b.qty.toString()}</span>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   // Market cap = koleksiyonun toplam arzı × taban fiyat (min bid)
   const marketCapEth = COLLECTION_TOTAL_SUPPLY * minBidEth;
   const marketCapUsd = contractMinBid !== null && ethPrice ? marketCapEth * ethPrice : null;
@@ -2211,7 +2334,7 @@ export default function BetaPage() {
                 </div>
               </div>
 
-              {/* Outbid notice */}
+              {/* Top spot notice */}
               {hasBid && (
                 <div
                   className="mt-8 px-4 py-3 flex items-start gap-3"
@@ -2228,9 +2351,9 @@ export default function BetaPage() {
                       ...SANS,
                     }}
                   >
-                    Current bid is Ξ {fmtEth(displayBid)} — you must bid at
-                    least <strong>Ξ {minOutbidAmount.toFixed(6)}</strong> to
-                    outbid.
+                    Top bid is Ξ {fmtEth(displayBid)} — bid at least{" "}
+                    <strong>Ξ {minOutbidAmount.toFixed(6)}</strong> to take the
+                    top spot.
                   </span>
                 </div>
               )}
@@ -2266,6 +2389,42 @@ export default function BetaPage() {
                   value={bidInput}
                   onChange={handleBidInputChange}
                 />
+                {/* Adet — placeBatchBid(quantity, unitPrice) */}
+                <div className="flex shrink-0 items-center" style={{ backgroundColor: "#F2ECE0", borderLeft: `1px solid ${HAIRLINE}` }}>
+                  <button
+                    type="button"
+                    onClick={() => setBidQty((q) => Math.max(1, q - 1))}
+                    disabled={bidQty <= 1 || !minBidReady}
+                    aria-label="Decrease quantity"
+                    className="h-full px-2.5 text-lg disabled:opacity-30"
+                    style={{ ...SANS, color: INK }}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Quantity"
+                    disabled={!minBidReady}
+                    value={bidQty}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value.replace(/\D/g, ""), 10);
+                      setBidQty(Number.isFinite(n) ? Math.min(Math.max(n, 1), MAX_BID_QTY) : 1);
+                    }}
+                    className="w-9 text-center text-lg tabular-nums focus:outline-none"
+                    style={{ ...SANS, color: INK, backgroundColor: "transparent", border: "none" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBidQty((q) => Math.min(MAX_BID_QTY, q + 1))}
+                    disabled={bidQty >= MAX_BID_QTY || !minBidReady}
+                    aria-label="Increase quantity"
+                    className="h-full px-2.5 text-lg disabled:opacity-30"
+                    style={{ ...SANS, color: INK }}
+                  >
+                    +
+                  </button>
+                </div>
                 <button
                   onClick={handleBid}
                   disabled={isBidding || !minBidReady}
@@ -2281,10 +2440,19 @@ export default function BetaPage() {
                   {isBidding ? "Placing…" : "Place Bid"}
                 </button>
               </div>
+              {bidQty > 1 && minBidReady && (
+                <p className="mt-2 text-xs tabular-nums" style={{ color: MUTED }}>
+                  {bidQty} NFTs × Ξ {fmtEth(bidInput || minOutbidAmount.toFixed(6))} ={" "}
+                  <strong style={{ color: INK }}>
+                    Ξ {fmtEth(String((parseFloat(bidInput) || minOutbidAmount) * bidQty))}
+                  </strong>{" "}
+                  held in the queue until filled
+                </p>
+              )}
               <p className="mt-3 text-xs" style={{ color: FAINT }}>
                 {!minBidReady ? "Loading minimum bid…" : hasBid ? (
                   <>
-                    Minimum outbid Ξ{" "}
+                    Next bid at least Ξ{" "}
                     <button
                       type="button"
                       onClick={() =>
@@ -2295,8 +2463,8 @@ export default function BetaPage() {
                     >
                       {minOutbidAmount.toFixed(6)}
                     </button>{" "}
-                    — if someone outbids you, your ETH is returned
-                    automatically.
+                    — your bid earns a cut of every sale while it waits in the
+                    queue.
                   </>
                 ) : (
                   <>
@@ -2311,11 +2479,32 @@ export default function BetaPage() {
                     >
                       {minBidLabel}
                     </button>{" "}
-                    — if someone outbids you, your ETH is returned
-                    automatically. Every sale feeds the vault.
+                    — your bid earns a cut of every sale while it waits in the
+                    queue. Every sale feeds the vault.
                   </>
                 )}
               </p>
+
+              {/* Kuyruktaki teklifler — ilk 3, tamamı modalda */}
+              {bidQueue.length > 0 && (
+                <div className="mt-8">
+                  <div className="flex items-baseline justify-between">
+                    <p style={smallCaps}>Bids in queue</p>
+                    <span className="tabular-nums text-xs" style={{ color: FAINT }}>{bidQueue.length}</span>
+                  </div>
+                  <ul className="mt-2">{bidQueue.slice(0, 3).map(renderBidRow)}</ul>
+                  {bidQueue.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllBids(true)}
+                      className="mt-2 text-xs underline underline-offset-4"
+                      style={{ color: MUTED }}
+                    >
+                      View all {bidQueue.length} bids
+                    </button>
+                  )}
+                </div>
+              )}
             </section>
           <section className="order-4 lg:order-none min-w-0 p-5 sm:p-7" style={{ border: `1px solid ${HAIRLINE}`, backgroundColor: "rgba(255,255,255,0.22)" }}>
             <div className="w-full">
@@ -2786,6 +2975,39 @@ export default function BetaPage() {
         </svg>
       </div>
 
+      {/* Tüm kuyruk modalı */}
+      {showAllBids && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center px-4"
+          style={{ backgroundColor: "rgba(26,26,26,0.5)" }}
+          onClick={() => setShowAllBids(false)}
+        >
+          <div
+            className="w-full"
+            style={{ maxWidth: "440px", backgroundColor: IVORY, border: `1px solid ${HAIRLINE}` }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-baseline justify-between px-6 pt-6">
+              <p style={{ ...SERIF, fontSize: "20px" }}>Bids in queue</p>
+              <button
+                type="button"
+                onClick={() => setShowAllBids(false)}
+                aria-label="Close"
+                style={{ ...SANS, fontSize: "18px", color: MUTED, lineHeight: 1 }}
+              >
+                ×
+              </button>
+            </div>
+            <p className="px-6 pt-2" style={{ ...SANS, fontSize: "12px", color: MUTED, lineHeight: 1.6 }}>
+              Highest first. Each sale fills the top bid; the rest stay in the queue.
+            </p>
+            <ul className="mt-3 overflow-y-auto px-6 pb-6" style={{ maxHeight: "60vh" }}>
+              {bidQueue.map(renderBidRow)}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {/* Send confirmation modal */}
       {pendingSendTokenId !== null && (
         <div
@@ -2964,7 +3186,7 @@ export default function BetaPage() {
         </div>
       )}
 
-      <Footer contractAddr={CONTRACT_ADDR} contractVersion="v2.0 · Altai" contractUpdate="Altai upgrade" />
+      <Footer contractAddr={CONTRACT_ADDR} contractVersion="v3.0" contractUpdate="Bid queue upgrade" />
     </div>
   );
 }
