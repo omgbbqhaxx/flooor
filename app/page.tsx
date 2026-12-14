@@ -2837,8 +2837,8 @@ export default function BetaPage() {
                 className="mt-3 text-base leading-relaxed"
                 style={{ color: MUTED }}
               >
-                Sign with your NFT without staking. Five percent of all
-                royalties are shared with signers, every day.
+                Sign with your NFT — it never leaves your wallet. 2% of every
+                sale feeds the daily vault, shared by the day&apos;s signers.
               </p>
             </div>
             <div>
@@ -2861,8 +2861,9 @@ export default function BetaPage() {
                 className="mt-3 text-base leading-relaxed"
                 style={{ color: MUTED }}
               >
-                No listings, no negotiation. Place a bid, or sell your NFT
-                instantly at the standing price — settled on-chain.
+                No listings, no negotiation. Bid on up to 100 NFTs at once, or
+                sell yours instantly to the top bid in the queue. Sellers keep
+                95%.
               </p>
             </div>
             <div>
@@ -2885,8 +2886,9 @@ export default function BetaPage() {
                 className="mt-3 text-base leading-relaxed"
                 style={{ color: MUTED }}
               >
-                Built on game theory and designed with a single intention: all
-                NFT holders win together.
+                Waiting pays: 2% of every sale is shared among the bids still
+                in the queue, by size. Sellers, signers and bidders win
+                together.
               </p>
             </div>
           </div>
