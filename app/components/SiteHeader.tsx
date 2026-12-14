@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
+import { HolidayLights, HolidaySnow } from "@/app/components/HolidayTheme";
 import {
   DARK,
   HAIRLINE,
   HEADER_BG,
+  HOLIDAY_THEME,
   INK,
   IVORY,
   MUTED,
@@ -23,6 +25,9 @@ type Props = {
   /** Günün vault tutarı (ETH, biçimlenmiş) — verilirse logonun yanında
    *  nouns.wtf'teki Treasury kutusu gibi "Daily Treasury" olarak gösterilir. */
   dailyTreasury?: string;
+  /** Aralık teması (ışık dizisi + kar). Şimdilik yalnızca ana sayfa geçiyor;
+   *  global kapatma anahtarı theme.ts → HOLIDAY_THEME. */
+  holiday?: boolean;
 };
 
 const buttonBase = {
@@ -37,7 +42,7 @@ const buttonBase = {
 } as const;
 
 /** Sticky site header shared by the home page and every collection page. */
-export default function SiteHeader({ soundOn, onToggleSound, variant = "light", dailyTreasury }: Props) {
+export default function SiteHeader({ soundOn, onToggleSound, variant = "light", dailyTreasury, holiday = false }: Props) {
   // Logo bulunulan ağın ana sayfasına döner: Ethereum → /ethereum,
   // Robinhood → /robinhood (LIVES), diğerleri (Base) → /
   const pathname = usePathname() ?? "/";
@@ -51,8 +56,10 @@ export default function SiteHeader({ soundOn, onToggleSound, variant = "light", 
   const muted = dark ? DARK.MUTED : MUTED;
   const hairline = dark ? DARK.HAIRLINE : HAIRLINE;
   const hover = dark ? "hover:opacity-70" : "hover:text-black";
+  const showHoliday = HOLIDAY_THEME && holiday;
 
   return (
+    <>
     <header
       style={{
         position: "sticky",
@@ -153,6 +160,10 @@ export default function SiteHeader({ soundOn, onToggleSound, variant = "light", 
           </ConnectButton.Custom>
         </div>
       </div>
+      {showHoliday && <HolidayLights dark={dark} />}
     </header>
+    {/* Kar header'ın içinde olamaz: backdrop-filter fixed konumu header'a hapseder */}
+    {showHoliday && <HolidaySnow dark={dark} />}
+    </>
   );
 }

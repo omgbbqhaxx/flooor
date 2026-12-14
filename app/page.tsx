@@ -1846,7 +1846,7 @@ export default function BetaPage() {
       }
       const n = eligible.length;
       // Hisse olarak claim: claim'lerin getireceği tam ETH'i kontrattan
-      // hesaplayıp o miktar için bir Aerodrome swap call'ını aynı
+      // hesaplayıp o miktar için bir Uniswap swap call'ını aynı
       // wallet_sendCalls paketinin sonuna ekliyoruz. Bir wei fazla istersek
       // paket revert eder — frontend'in yuvarlanmış yield değeri değil,
       // kontratın bölmesi kullanılıyor.
@@ -2147,17 +2147,8 @@ export default function BetaPage() {
       className={`${playfair.variable} ${inter.variable} min-h-screen relative z-10`}
       style={{ backgroundColor: "#F2ECE0", color: INK, ...SANS }}
     >
-      {/* Announcement bar — ince siyah duyuru şeridi (Pixie Chess test) */}
-      <Link
-        href="/pixie-chess"
-        className="block w-full text-center px-4 py-1.5 hover:opacity-90 transition-opacity"
-        style={{ backgroundColor: "#111", color: "#F2ECE0", ...SANS, fontSize: 12, letterSpacing: "0.02em", lineHeight: 1.4 }}
-      >
-        <span style={{ fontWeight: 600 }}>Pixie Chess</span> is now live on the Basquiat contract — batch bids and bid farming ready for testing <span aria-hidden>→</span>
-      </Link>
-
       {/* Header */}
-      <SiteHeader soundOn={soundOn} onToggleSound={toggleSound} dailyTreasury={fmtEth(dailyVault)} />
+      <SiteHeader soundOn={soundOn} onToggleSound={toggleSound} dailyTreasury={fmtEth(dailyVault)} holiday />
 
       {/* Network Gate — full-screen block until on Base */}
       {isWrongNetwork && (
@@ -2539,7 +2530,7 @@ export default function BetaPage() {
               >
                 {!address ? "Connect to sign & earn →" : signStage ? `${signStage}…` : getSignButtonText()}
               </button>
-              {/* İkinci claim yolu: aynı paket, sonunda Aerodrome swap'ı.
+              {/* İkinci claim yolu: aynı paket, sonunda Uniswap swap'ı.
                   Sadece claim hazırken görünür; sign fazında anlamı yok. */}
               {isClaimReady && (
                 <button
@@ -2570,7 +2561,7 @@ export default function BetaPage() {
               )}
               <p className="mt-3 text-xs leading-relaxed text-center" style={{ color: MUTED }}>
                 {isClaimReady
-                  ? `Take your share in ETH, or swap it into ${STOCK.symbol} — tokenized ${STOCK.name} stock on Base — in the same transaction via Aerodrome. `
+                  ? `Take your share in ETH, or swap it into ${STOCK.symbol} — tokenized ${STOCK.name} stock on Base — in the same transaction via Uniswap. `
                   : ""}
                 Every VRNoun you sign earns its own share of the daily vault.
                 Sign your NFTs during the sign phase, then claim your ETH during

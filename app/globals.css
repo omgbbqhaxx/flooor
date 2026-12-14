@@ -172,3 +172,22 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .active-bid-aura::before, .active-bid-amount { animation: none; }
 }
+
+/* --- Aralık teması: header'dan sarkan ampuller (components/HolidayTheme.tsx) --- */
+@keyframes bulb-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+.holiday-bulb {
+  animation: bulb-twinkle 3.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .holiday-bulb {
+    animation: none;
+  }
+}

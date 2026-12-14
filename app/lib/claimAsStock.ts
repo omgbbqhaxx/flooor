@@ -8,12 +8,20 @@
 //
 // Base app'in kendi swap'ı CDP Trade API'ye (0x) gidiyor (sunucu anahtarı
 // ister, statik siteye konmaz). Onun yerine doğrudan zincirdeki havuzları
-// kullanıyoruz. ANTc'nin en derin havuzu Aerodrome Slipstream'in YENİ
-// CLFactory'sinde (0x9CB2…7a76; USDC/ANTc ts10 0x599C…ED15, ~557k$ likidite).
-// SPCXc'nin durduğu eski factory (0xf8f2…61Ef) ve onun router/quoter'ı bu
-// havuzu görmez. Router o factory'ye bağlı olan (factory() = 0x9CB2…).
-// ETH → USDC (tickSpacing 50, ~1.35M$) → ANTc (tickSpacing 10).
-// 2026-11-19 simülasyon: 0.5 ETH → 9.17 ANTc, kayma ~%0.2.
+// kullanıyoruz: Uniswap v3, ETH → USDC (fee 500, en derin WETH/USDC
+// havuzu 0xd0b5…F224) → ANTc (fee 10000, USDC/ANTc 0x04EC…e7A1).
+//
+// Neden Aerodrome değil (2026-12-14): ANTc'nin en derin havuzu Aerodrome
+// Slipstream'in yeni CLFactory'sinde (0x9CB2…7a76) ama oradaki havuzların
+// hepsinde DynamicSwapFeeHook (0xC0ed…e434) var. Hook afterSwap'ta
+// `require(gasleft() > recordCallGasLimit /* 250k */, 'IG')` yapıyor:
+// 250k'yı ister ama ~30k harcar. Base Account'un bundler'ı callGasLimit'i
+// harcanan gas'a yakın tahmin ettiği için bu rezerv sınırda kalıyor ve
+// claim + swap paketi "IG" ile revert ediyordu (örn. 0xc957…9757,
+// 0x98ce…f033: verilen limit gerekenin ~%0–0,7 altında). wallet_sendCalls
+// gas alanı taşımadığı için frontend'den pay eklenemiyor; hook'suz rota
+// tek temiz çözüm. Bedeli: aynı ETH'e ~%0,55–0,7 daha az ANTc (%1 havuz
+// ücreti). Karşılığında paket ~1/3 gas'la koşuyor (~310k vs ~910k).
 import { simulateContract, readContract } from "wagmi/actions";
 import type { Config } from "wagmi";
 import { encodeFunctionData, encodePacked, parseAbi, type Abi, type Address, type Hex } from "viem";
@@ -25,7 +33,8 @@ export const STOCK: {
   decimals: number;
   cashtag: string;
   xHandle: string;
-  tickSpacing: number;
+  // Uniswap v3 USDC/ANTc havuzunun fee tier'ı (pips; 10000 = %1)
+  poolFee: number;
 } = {
   address: "0xb20000000000000000000016e38fd364d271ba28",
   symbol: "ANTc",
@@ -36,17 +45,18 @@ export const STOCK: {
   cashtag: "$ANT",
   // X paylaşımında stock claim'inde ek olarak etiketlenir (Farcaster'da değil)
   xHandle: "@AnthropicAI",
-  tickSpacing: 10,
+  poolFee: 10000,
 };
 
 const WETH: Address = "0x4200000000000000000000000000000000000006";
 const USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-// Yeni factory'nin WETH/USDC tickSpacing 50 havuzu (0x4A7a…366c) en derini
-const WETH_USDC_TICK_SPACING = 50;
-// Yeni CLFactory'ye (0x9CB2…7a76) bağlı Slipstream SwapRouter
-const SWAP_ROUTER: Address = "0x9Ee35Bf1bd69a03c6F0393582030fCe8Bb93D418";
-// Quote için router'ın swap'ını eth_call ile simüle ediyoruz (bu factory'nin
-// quoter'ı yok elimizde). Simülasyonun "from"u bol ETH'li bir adres olmalı —
+// Uniswap v3 WETH/USDC %0.05 havuzu (0xd0b5…F224) en derini
+const WETH_USDC_FEE = 500;
+// Uniswap v3 SwapRouter02 (Base). factory() = 0x3312…FDfD, WETH9() = WETH.
+const SWAP_ROUTER: Address = "0x2626664c2603336E57B271c5C0b26F421741e481";
+// Quote için router'ın swap'ını eth_call ile simüle ediyoruz (QuoterV2 yerine
+// aynı call'ı koşturmak, paketteki swap'la birebir aynı sonucu verir).
+// Simülasyonun "from"u bol ETH'li bir adres olmalı —
 // kullanıcının ETH'i claim'den sonra geleceği için onun cüzdanı yetmeyebilir.
 // WETH kontratı her zaman yüklü ETH tutar; sadece okuma, işlem atılmaz.
 const QUOTE_FROM: Address = WETH;
@@ -56,17 +66,16 @@ const QUOTE_SINK: Address = "0x000000000000000000000000000000000000dEaD";
 // gerçekleşme arasındaki fiyat hareketi için.
 const SLIPPAGE_BPS = BigInt(300);
 
-// Slipstream router'ı deadline ister; imza ekranında beklemeye pay.
-const DEADLINE_SECONDS = 60 * 60;
-
-// Slipstream path'i fee yerine int24 tickSpacing taşır.
+// Uniswap v3 path'i: token, uint24 fee, token, uint24 fee, token.
 const PATH: Hex = encodePacked(
-  ["address", "int24", "address", "int24", "address"],
-  [WETH, WETH_USDC_TICK_SPACING, USDC, STOCK.tickSpacing, STOCK.address],
+  ["address", "uint24", "address", "uint24", "address"],
+  [WETH, WETH_USDC_FEE, USDC, STOCK.poolFee, STOCK.address],
 );
 
+// SwapRouter02'nin exactInput'unda deadline alanı yok; fiyat koruması
+// amountOutMinimum (SLIPPAGE_BPS) ile.
 const ROUTER_ABI = parseAbi([
-  "struct ExactInputParams { bytes path; address recipient; uint256 deadline; uint256 amountIn; uint256 amountOutMinimum; }",
+  "struct ExactInputParams { bytes path; address recipient; uint256 amountIn; uint256 amountOutMinimum; }",
   "function exactInput(ExactInputParams params) payable returns (uint256 amountOut)",
 ]);
 
@@ -88,7 +97,6 @@ export const quoteStock = async (opts: {
     args: [{
       path: PATH,
       recipient: QUOTE_SINK,
-      deadline: BigInt(Math.floor(Date.now() / 1000) + DEADLINE_SECONDS),
       amountIn: amountInWei,
       amountOutMinimum: BigInt(0),
     }],
@@ -105,8 +113,9 @@ export const formatStock = (units: bigint): string => {
   return n.toFixed(3);
 };
 
-// Paketin sonuna eklenecek swap call'ı. Router ETH'i kendisi sarar; tam
-// miktar gönderdiğimiz için refundETH'e gerek yok. Çıktı doğrudan cüzdana.
+// Paketin sonuna eklenecek swap call'ı. Router ETH'i kendisi sarar (pay()
+// bakiyesi yetiyorsa WETH9.deposit); tam miktar gönderdiğimiz için
+// refundETH'e gerek yok. Çıktı doğrudan cüzdana.
 export const buildStockSwapCall = (opts: {
   recipient: Address;
   amountInWei: bigint;
@@ -114,14 +123,13 @@ export const buildStockSwapCall = (opts: {
 }): StockCall => {
   const { recipient, amountInWei, quotedOut } = opts;
   const minOut = (quotedOut * (BigInt(10_000) - SLIPPAGE_BPS)) / BigInt(10_000);
-  const deadline = BigInt(Math.floor(Date.now() / 1000) + DEADLINE_SECONDS);
   return {
     to: SWAP_ROUTER,
     value: amountInWei,
     data: encodeFunctionData({
       abi: ROUTER_ABI,
       functionName: "exactInput",
-      args: [{ path: PATH, recipient, deadline, amountIn: amountInWei, amountOutMinimum: minOut }],
+      args: [{ path: PATH, recipient, amountIn: amountInWei, amountOutMinimum: minOut }],
     }),
   };
 };

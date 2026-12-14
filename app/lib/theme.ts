@@ -21,6 +21,10 @@ export const GOLD = "#A4863D";
 export const RED = "#9A2D2D";
 export const AMBER = "#A9731E";
 
+/** Aralık teması (header'dan sarkan ışık dizisi + seyrek kar) — şu an sadece ana sayfada (SiteHeader holiday prop). Kapatmak için
+ *  false yap; başka hiçbir şeye dokunmaya gerek yok. Bkz. components/HolidayTheme.tsx */
+export const HOLIDAY_THEME = true;
+
 /** Translucent header, blurred — sayfa zemininden bağımsız, eski açık krem ton. */
 export const HEADER_BG = "rgba(242,236,224,0.92)";
 

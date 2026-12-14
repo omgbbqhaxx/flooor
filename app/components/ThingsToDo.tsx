@@ -154,7 +154,7 @@ export default function ThingsToDo() {
             </div>
             <p className="mt-2 text-sm" style={{ ...SANS, color: MUTED }}>
               Take your daily share as {STOCK.symbol} — tokenized {STOCK.name} stock on Base, swapped in the same
-              transaction via Aerodrome. One tap, no extra step.
+              transaction via Uniswap. One tap, no extra step.
             </p>
             <div className="mt-5">
               <LineButton href={LINKS.baseMarkets} full>View Base Markets →</LineButton>

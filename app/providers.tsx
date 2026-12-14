@@ -106,6 +106,41 @@ const config = createConfig({
   ssr: true,
 });
 
+// Base Account: sessiz yeniden bağlanma.
+// wagmi'nin baseAccount connector'ı (@wagmi/connectors 6.2.0) connect()'te
+// isReconnecting'i yok sayıp her seferinde wallet_connect gönderiyor. Base
+// Account SDK'sı oturum açıkken bile wallet_connect'i popup'a yolluyor
+// (Signer.js); sayfa yüklenirken kullanıcı hareketi olmadığı için tarayıcı
+// popup'ı engelliyor ve SDK her yenilemede "flooor.fun wants to continue in
+// Base Account" penceresini açıyor. Reconnect sırasında wallet_connect'i
+// kayıtlı oturumdan (eth_accounts + eth_chainId — ikisi de popup'sız)
+// cevaplıyoruz. Listener kurulumu ve geri kalan her şey connector'ın kendi
+// connect()'inde kalıyor; kullanıcının bilerek yaptığı bağlanma değişmiyor.
+// Oturum yoksa eth_accounts [] döner → isAuthorized false → buraya hiç gelinmez.
+type Eip1193Like = { request: (args: { method: string; params?: unknown }) => Promise<unknown> };
+for (const connector of config.connectors) {
+  if (connector.type !== "baseAccount") continue;
+  const connect = connector.connect.bind(connector);
+  connector.connect = (async (params?: { isReconnecting?: boolean }) => {
+    if (!params?.isReconnecting) return connect(params as never);
+    const provider = (await connector.getProvider()) as Eip1193Like;
+    const hadOwnRequest = Object.prototype.hasOwnProperty.call(provider, "request");
+    const request = provider.request;
+    provider.request = async (args) => {
+      if (args.method !== "wallet_connect") return request.call(provider, args);
+      const accounts = (await request.call(provider, { method: "eth_accounts" })) as string[];
+      const chainId = (await request.call(provider, { method: "eth_chainId" })) as string;
+      return { accounts: accounts.map((address) => ({ address, capabilities: {} })), chainIds: [chainId] };
+    };
+    try {
+      return await connect(params as never);
+    } finally {
+      if (hadOwnRequest) provider.request = request;
+      else delete (provider as Partial<Eip1193Like>).request;
+    }
+  }) as typeof connector.connect;
+}
+
 const queryClient = new QueryClient();
 
 export function Providers({ children }: { children: ReactNode }) {

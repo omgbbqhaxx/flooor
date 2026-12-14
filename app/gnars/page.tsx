@@ -1342,7 +1342,7 @@ export default function GnarsPage() {
 
       setBulkStage(isSignPhase ? "Signing" : "Claiming");
       // Hisse olarak claim: claim'lerin getireceği tam ETH'i kontrattan
-      // hesaplayıp o miktar için bir Aerodrome swap call'ı paketin sonuna
+      // hesaplayıp o miktar için bir Uniswap swap call'ı paketin sonuna
       // ekliyoruz. Bir wei fazla istersek paket revert eder, o yüzden
       // frontend'deki yuvarlanmış "yield per signer" değil, kontratın bölmesi.
       let trailingCalls: { to: `0x${string}`; data: `0x${string}`; value: bigint }[] = [];
@@ -1986,7 +1986,7 @@ export default function GnarsPage() {
                   >
                     {bulkButtonText}
                   </button>
-                  {/* İkinci claim yolu: aynı paket, sonunda Aerodrome swap'ı.
+                  {/* İkinci claim yolu: aynı paket, sonunda Uniswap swap'ı.
                       Sadece claim hazırken görünür; sign fazında anlamı yok. */}
                   {bulkClaimReady && (
                     <button
@@ -2017,7 +2017,7 @@ export default function GnarsPage() {
                   )}
                   <p className="mt-3 text-xs leading-relaxed text-center" style={{ color: MUTED }}>
                     {bulkClaimReady
-                      ? `Take your share in ETH, or swap it into ${STOCK.symbol} — tokenized ${STOCK.name} stock on Base — in the same transaction via Aerodrome.`
+                      ? `Take your share in ETH, or swap it into ${STOCK.symbol} — tokenized ${STOCK.name} stock on Base — in the same transaction via Uniswap.`
                       : ""}
                     {bulkClaimReady ? " " : ""}Hold Gnars? Daily sign to claim your share of the daily
                     vault — every NFT in your wallet, one tap. No lockup, no transfer.
