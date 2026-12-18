@@ -36,6 +36,7 @@ import BASEDNOUNS_ABI from "@/app/abi/basednouns.json";
 import NFT_ABI from "@/app/abi/nft.json";
 import { scanOwnedTokenIds } from "@/app/lib/scanOwnedTokenIds";
 import { HoloFrame } from "@/app/components/HoloFrame";
+import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
@@ -938,7 +939,7 @@ export default function BasedNounsPage() {
       if (polling) return;
       polling = true;
       try {
-        const client = getPublicClient(config);
+        const client = getPublicClient(config, { chainId: base.id });
         if (!client) return;
         const latest = await client.getBlockNumber();
         if (lastBlock === null) {
@@ -947,6 +948,12 @@ export default function BasedNounsPage() {
           return;
         }
         if (latest <= lastBlock) return;
+        if (latest - lastBlock > MAX_LOG_BLOCK_RANGE) {
+          // Uyuyan sekme / zincir karışıklığı: geçmişi getLogs ile kovalama
+          // (Alchemy aralık sınırı, bkz. lib/logRange.ts); 2 dk'lık okuma tazeler.
+          lastBlock = latest;
+          return;
+        }
         const logs = await client.getContractEvents({
           address: CONTRACT_ADDR,
           abi: BASEDNOUNS_ABI as never,
@@ -1413,7 +1420,7 @@ export default function BasedNounsPage() {
           type: "claim",
           text:
             stockOut !== null
-              ? `Claimed today's vault share on flooor.fun as ${formatStock(stockOut)} ${STOCK.symbol} (${STOCK.cashtag}) — ${STOCK.name} stock, onchain on Base\n\nMy Based Noun earns yield every single day — no lockup, no transfer.`
+              ? `Claimed today's vault share on flooor.fun as ${formatStock(stockOut)} ${STOCK.symbol} (${STOCK.cashtag}) — ${STOCK.descriptor}, onchain on Base\n\nMy Based Noun earns yield every single day — no lockup, no transfer.`
               : `Claimed Ξ${fmtEth(totalEth)}${claimedUsd ? ` (${claimedUsd})` : ""} from today's vault on flooor.fun 💰\n\nMy Based Noun earns yield every single day — no lockup, no transfer.`,
         });
       }
@@ -2017,7 +2024,7 @@ export default function BasedNounsPage() {
                   )}
                   <p className="mt-3 text-xs leading-relaxed text-center" style={{ color: MUTED }}>
                     {bulkClaimReady
-                      ? `Take your share in ETH, or swap it into ${STOCK.symbol} — tokenized ${STOCK.name} stock on Base — in the same transaction via Uniswap.`
+                      ? `Take your share in ETH, or swap it into ${STOCK.symbol} — ${STOCK.descriptor} on Base — in the same transaction via ${STOCK.dex}.`
                       : ""}
                     {bulkClaimReady ? " " : ""}Hold Based Nouns? Daily sign to claim your share of the daily
                     vault — every NFT in your wallet, one tap. No lockup, no transfer.

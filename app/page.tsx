@@ -118,6 +118,7 @@ import { awaitTx } from "@/app/lib/awaitTx";
 import { bulkSignOrClaim } from "@/app/lib/bulkSignOrClaim";
 import { batchApproveAndSell } from "@/app/lib/approveAndSell";
 import { STOCK, buildStockSwapCall, exactClaimShare, formatStock, quoteStock, stockXMention } from "@/app/lib/claimAsStock";
+import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
 
 // Çoklu teklif kuyruklu market (bkz. contracts/mainnetcontracts/basquiat/vrnouns.sol),
 // 2026-12-13: teklif placeBatchBid(qty, unitPrice), satış sellToHighest(tokenId, acceptedPrice).
@@ -1165,7 +1166,7 @@ export default function BetaPage() {
       if (polling) return;
       polling = true;
       try {
-        const client = getPublicClient(config);
+        const client = getPublicClient(config, { chainId: base.id });
         if (!client) return;
         const latest = await client.getBlockNumber();
         if (lastBlock === null) {
@@ -1174,6 +1175,12 @@ export default function BetaPage() {
           return;
         }
         if (latest <= lastBlock) return;
+        if (latest - lastBlock > MAX_LOG_BLOCK_RANGE) {
+          // Uyuyan sekme / zincir karışıklığı: geçmişi getLogs ile kovalama
+          // (Alchemy aralık sınırı, bkz. lib/logRange.ts); 2 dk'lık okuma tazeler.
+          lastBlock = latest;
+          return;
+        }
         const logs = await client.getContractEvents({
           address: CONTRACT_ADDR,
           abi: MARKET_ABI as never,
@@ -1940,7 +1947,7 @@ export default function BetaPage() {
           type: "claim",
           text:
             stockOut !== null
-              ? `Claimed today's vault share on flooor.fun as ${formatStock(stockOut)} ${STOCK.symbol} (${STOCK.cashtag}) — ${STOCK.name} stock, onchain on Base\n\nMy VRNoun earns yield every single day — no lockup, no transfer.`
+              ? `Claimed today's vault share on flooor.fun as ${formatStock(stockOut)} ${STOCK.symbol} (${STOCK.cashtag}) — ${STOCK.descriptor}, onchain on Base\n\nMy VRNoun earns yield every single day — no lockup, no transfer.`
               : `Claimed Ξ${fmtEth(claimedEth)}${claimedUsd ? ` (${claimedUsd})` : ""} from today's vault on flooor.fun 💰\n\nMy VRNoun earns yield every single day — no lockup, no transfer.`,
         });
       }
@@ -2559,7 +2566,7 @@ export default function BetaPage() {
               )}
               <p className="mt-3 text-xs leading-relaxed text-center" style={{ color: MUTED }}>
                 {isClaimReady
-                  ? `Take your share in ETH, or swap it into ${STOCK.symbol} — tokenized ${STOCK.name} stock on Base — in the same transaction via Uniswap. `
+                  ? `Take your share in ETH, or swap it into ${STOCK.symbol} — ${STOCK.descriptor} on Base — in the same transaction via ${STOCK.dex}. `
                   : ""}
                 Every VRNoun you sign earns its own share of the daily vault.
                 Sign your NFTs during the sign phase, then claim your ETH during

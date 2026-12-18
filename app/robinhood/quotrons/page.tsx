@@ -36,6 +36,7 @@ import { awaitTx } from "@/app/lib/awaitTx";
 import { batchApproveAndSell } from "@/app/lib/approveAndSell";
 import { HoloFrame } from "@/app/components/HoloFrame";
 import CommunityFeeBadge from "@/app/components/CommunityFeeBadge";
+import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
@@ -923,6 +924,12 @@ export default function QuotronsPage() {
           return;
         }
         if (latest <= lastBlock) return;
+        if (latest - lastBlock > MAX_LOG_BLOCK_RANGE) {
+          // Uyuyan sekme / zincir karışıklığı: geçmişi getLogs ile kovalama
+          // (Alchemy aralık sınırı, bkz. lib/logRange.ts); 2 dk'lık okuma tazeler.
+          lastBlock = latest;
+          return;
+        }
         const logs = await client.getContractEvents({
           address: CONTRACT_ADDR,
           abi: ROBINHOOD_ABI as never,

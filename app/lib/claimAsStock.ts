@@ -1,60 +1,114 @@
-// Claim'i ETH yerine ANTc (Coinbase'in Base'deki tokenize Anthropic hissesi)
-// olarak alma yolu. Önceki kampanyalar AMZNc, SPCXc, AAPLc, AMDc, TSLAc idi
-// (AMDc havuzu boşalınca swap revert etti); token adresi/sembolü/havuzu tek yerde.
+// Claim'i ETH yerine tokenize bir varlık olarak alma yolu. Önceki kampanyalar
+// AMZNc, SPCXc, AAPLc, AMDc, TSLAc, ANTc idi (AMDc havuzu boşalınca swap
+// revert etti). Varlıklar aşağıdaki ASSETS'te; aktif olanı STOCK seçer —
+// kampanya değiştirmek tek satır. 2026-12-18'den beri PAXG (Paxos Gold).
 //
 // Kontrat claim'de ETH'i cüzdana yollar; biz aynı wallet_sendCalls paketinin
 // sonuna bir swap call'ı ekliyoruz. Paket atomik cüzdanda tek işlemde koşar:
-// claim'ler ETH'i getirir, son call o ETH'i ANTc'ye çevirir.
+// claim'ler ETH'i getirir, son call o ETH'i varlığa çevirir.
 //
 // Base app'in kendi swap'ı CDP Trade API'ye (0x) gidiyor (sunucu anahtarı
-// ister, statik siteye konmaz). Onun yerine doğrudan zincirdeki havuzları
-// kullanıyoruz: Uniswap v3, ETH → USDC (fee 500, en derin WETH/USDC
-// havuzu 0xd0b5…F224) → ANTc (fee 10000, USDC/ANTc 0x04EC…e7A1).
+// ister, statik siteye konmaz). Onun yerine doğrudan zincirdeki v3
+// havuzlarını kullanıyoruz: ETH → USDC → varlık, tek exactInput. Uniswap
+// SwapRouter02 ile PancakeSwap SmartRouter aynı exactInput imzasını taşıyor
+// (SmartRouter, SwapRouter02 fork'u), o yüzden varlık başına router değişir,
+// kod değişmez.
 //
-// Neden Aerodrome değil (2026-12-14): ANTc'nin en derin havuzu Aerodrome
-// Slipstream'in yeni CLFactory'sinde (0x9CB2…7a76) ama oradaki havuzların
-// hepsinde DynamicSwapFeeHook (0xC0ed…e434) var. Hook afterSwap'ta
-// `require(gasleft() > recordCallGasLimit /* 250k */, 'IG')` yapıyor:
-// 250k'yı ister ama ~30k harcar. Base Account'un bundler'ı callGasLimit'i
-// harcanan gas'a yakın tahmin ettiği için bu rezerv sınırda kalıyor ve
-// claim + swap paketi "IG" ile revert ediyordu (örn. 0xc957…9757,
-// 0x98ce…f033: verilen limit gerekenin ~%0–0,7 altında). wallet_sendCalls
-// gas alanı taşımadığı için frontend'den pay eklenemiyor; hook'suz rota
-// tek temiz çözüm. Bedeli: aynı ETH'e ~%0,55–0,7 daha az ANTc (%1 havuz
-// ücreti). Karşılığında paket ~1/3 gas'la koşuyor (~310k vs ~910k).
+// Neden Aerodrome değil (2026-12-14): Slipstream'in yeni CLFactory'sindeki
+// (0x9CB2…7a76) havuzların hepsinde DynamicSwapFeeHook (0xC0ed…e434) var.
+// Hook afterSwap'ta `require(gasleft() > recordCallGasLimit /* 250k */, 'IG')`
+// yapıyor: 250k'yı ister ama ~30k harcar. Base Account'un bundler'ı
+// callGasLimit'i harcanan gas'a yakın tahmin ettiği için bu rezerv sınırda
+// kalıyor ve claim + swap paketi "IG" ile revert ediyordu (örn. 0xc957…9757,
+// 0x98ce…f033). wallet_sendCalls gas alanı taşımadığı için frontend'den pay
+// eklenemiyor; hook'suz rota tek temiz çözüm. PAXG'nin Aerodrome havuzu
+// (0x108c…A591) da aynı fabrikada → PancakeSwap.
 import { simulateContract, readContract } from "wagmi/actions";
 import type { Config } from "wagmi";
 import { encodeFunctionData, encodePacked, parseAbi, type Abi, type Address, type Hex } from "viem";
 
-export const STOCK: {
+type ClaimAsset = {
   address: Address;
   symbol: string;
   name: string;
   decimals: number;
+  // Paylaşım metninde hep yazılır ("$ANT", "$PAXG")
   cashtag: string;
+  // X paylaşımında ek olarak etiketlenir (Farcaster'da değil)
   xHandle: string;
-  // Uniswap v3 USDC/ANTc havuzunun fee tier'ı (pips; 10000 = %1)
-  poolFee: number;
-} = {
-  address: "0xb20000000000000000000016e38fd364d271ba28",
-  symbol: "ANTc",
-  // Metinlerde "tokenized Anthropic stock"
-  name: "Anthropic",
-  decimals: 8,
-  // Paylaşım metninde hep $ANT yazılır
-  cashtag: "$ANT",
-  // X paylaşımında stock claim'inde ek olarak etiketlenir (Farcaster'da değil)
-  xHandle: "@AnthropicAI",
-  poolFee: 10000,
+  // Metinlerde: "swap it into PAXG — tokenized gold on Base"
+  descriptor: string;
+  // "Claim as gold" / "Claim as stock"
+  kind: string;
+  // Katalog etiketi: "Lot · Tokenized gold"
+  lotLabel: string;
+  // Duyuru kartı başlığı: "Gold is live"
+  headline: string;
+  // Bilgi kartındaki ikincil link
+  info: { href: string; label: string };
+  // Swap'ın gittiği DEX (metinlerde "via PancakeSwap")
+  dex: string;
+  router: Address;
+  // v3 path'i: WETH -[wethUsdcFee]- USDC -[usdcAssetFee]- varlık (pips; 100 = %0,01)
+  wethUsdcFee: number;
+  usdcAssetFee: number;
 };
+
+const UNISWAP_SWAP_ROUTER02: Address = "0x2626664c2603336E57B271c5C0b26F421741e481";
+// PancakeSwap v3 SmartRouter (Base). factory() = 0x0BFb…1865, WETH9() = WETH.
+const PANCAKE_SMART_ROUTER: Address = "0x678Aa4bF4E210cf2166753e054d5b7c31cc7fa86";
+
+const ASSETS = {
+  // Coinbase'in Base'deki tokenize Anthropic hissesi. Uniswap v3: WETH/USDC
+  // %0,05 (0xd0b5…F224) → USDC/ANTc %1 (0x04EC…e7A1).
+  ANTc: {
+    address: "0xb20000000000000000000016e38fd364d271ba28",
+    symbol: "ANTc",
+    name: "Anthropic",
+    decimals: 8,
+    cashtag: "$ANT",
+    xHandle: "@AnthropicAI",
+    descriptor: "tokenized Anthropic stock",
+    kind: "stock",
+    lotLabel: "Tokenized equity",
+    headline: "Anthropic is live",
+    info: { href: "https://www.base.org/markets/stocks", label: "View Base Markets →" },
+    dex: "Uniswap",
+    router: UNISWAP_SWAP_ROUTER02,
+    wethUsdcFee: 500,
+    usdcAssetFee: 10000,
+  },
+  // Paxos Gold: 1 PAXG = 1 ons fiziki altın, 18 decimals, transfer ücreti
+  // yok (fork'ta quote = alınan, 2026-12-18). Uniswap'te havuzu boş (~$20),
+  // Aerodrome'unki hook'lu → PancakeSwap v3: WETH/USDC %0,01 (0x72AB…2D38,
+  // ~1,5k WETH) → USDC/PAXG %0,05 (0x57Db…cc2c, ~$900k). Toplam ~%0,06 ücret,
+  // swap ~265k gas.
+  PAXG: {
+    address: "0xe904aea5e1b110c9174728fa2effc8aed19e98ef",
+    symbol: "PAXG",
+    name: "Paxos Gold",
+    decimals: 18,
+    cashtag: "$PAXG",
+    xHandle: "@PaxosGlobal",
+    descriptor: "tokenized gold",
+    kind: "gold",
+    lotLabel: "Tokenized gold",
+    headline: "Gold is live",
+    info: { href: "https://www.paxos.com/assets/paxg", label: "About PAX Gold →" },
+    dex: "PancakeSwap",
+    router: PANCAKE_SMART_ROUTER,
+    wethUsdcFee: 100,
+    usdcAssetFee: 500,
+  },
+} satisfies Record<string, ClaimAsset>;
+
+// Aktif kampanya. ANTc'ye dönmek için: ASSETS.ANTc
+export const STOCK: ClaimAsset = ASSETS.PAXG;
 
 const WETH: Address = "0x4200000000000000000000000000000000000006";
 const USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-// Uniswap v3 WETH/USDC %0.05 havuzu (0xd0b5…F224) en derini
-const WETH_USDC_FEE = 500;
-// Uniswap v3 SwapRouter02 (Base). factory() = 0x3312…FDfD, WETH9() = WETH.
-const SWAP_ROUTER: Address = "0x2626664c2603336E57B271c5C0b26F421741e481";
-// Quote için router'ın swap'ını eth_call ile simüle ediyoruz (QuoterV2 yerine
+const SWAP_ROUTER: Address = STOCK.router;
+// Quote için router'ın swap'ını eth_call ile simüle ediyoruz (Quoter yerine
 // aynı call'ı koşturmak, paketteki swap'la birebir aynı sonucu verir).
 // Simülasyonun "from"u bol ETH'li bir adres olmalı —
 // kullanıcının ETH'i claim'den sonra geleceği için onun cüzdanı yetmeyebilir.
@@ -66,14 +120,14 @@ const QUOTE_SINK: Address = "0x000000000000000000000000000000000000dEaD";
 // gerçekleşme arasındaki fiyat hareketi için.
 const SLIPPAGE_BPS = BigInt(300);
 
-// Uniswap v3 path'i: token, uint24 fee, token, uint24 fee, token.
+// v3 path'i: token, uint24 fee, token, uint24 fee, token.
 const PATH: Hex = encodePacked(
   ["address", "uint24", "address", "uint24", "address"],
-  [WETH, WETH_USDC_FEE, USDC, STOCK.poolFee, STOCK.address],
+  [WETH, STOCK.wethUsdcFee, USDC, STOCK.usdcAssetFee, STOCK.address],
 );
 
-// SwapRouter02'nin exactInput'unda deadline alanı yok; fiyat koruması
-// amountOutMinimum (SLIPPAGE_BPS) ile.
+// SwapRouter02 / SmartRouter exactInput'unda deadline alanı yok; fiyat
+// koruması amountOutMinimum (SLIPPAGE_BPS) ile.
 const ROUTER_ABI = parseAbi([
   "struct ExactInputParams { bytes path; address recipient; uint256 amountIn; uint256 amountOutMinimum; }",
   "function exactInput(ExactInputParams params) payable returns (uint256 amountOut)",
@@ -81,7 +135,7 @@ const ROUTER_ABI = parseAbi([
 
 export type StockCall = { to: Address; data: Hex; value: bigint };
 
-// Bu kadar ETH kaç ANTc eder? (8 decimals)
+// Bu kadar ETH kaç birim varlık eder? (STOCK.decimals)
 export const quoteStock = async (opts: {
   config: Config;
   chainId: number;
@@ -109,6 +163,9 @@ export const formatStock = (units: bigint): string => {
   const n = Number(units) / 10 ** STOCK.decimals;
   if (n === 0) return "0";
   if (n < 0.0001) return n.toFixed(8);
+  // PAXG gibi pahalı varlıklarda günlük pay 0,000x mertebesinde; 5 hane
+  // ondalıkta 2 anlamlı basamak kalıyordu.
+  if (n < 0.01) return n.toFixed(6);
   if (n < 1) return n.toFixed(5);
   return n.toFixed(3);
 };
@@ -158,8 +215,8 @@ export const exactClaimShare = async (opts: {
   return pool / count;
 };
 
-// X paylaşımında stock claim'i ise hissenin şirketini de etiketle
-// (@AnthropicAI). Stock metni her zaman cashtag'i ($ANT) içerir; ETH claim
+// X paylaşımında varlık claim'i ise varlığın hesabını da etiketle
+// (STOCK.xHandle). Varlık metni her zaman cashtag'i içerir; ETH claim
 // metni içermez. Farcaster'da X handle'ı başka birini etiketleyebilir → eklenmez.
 export const stockXMention = (platform: "x" | "farcaster", text: string): string =>
   platform === "x" && text.includes(STOCK.cashtag) ? ` ${STOCK.xHandle}` : "";

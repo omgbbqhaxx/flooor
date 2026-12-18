@@ -110,6 +110,7 @@ import { guardSignOrClaim } from "@/app/lib/signGuard";
 import { awaitTx } from "@/app/lib/awaitTx";
 import { bulkSignOrClaim } from "@/app/lib/bulkSignOrClaim";
 import { batchApproveAndSell } from "@/app/lib/approveAndSell";
+import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
 
 // Ana sayfanın (VRNouns, Base) birebir kopyası — Nouns için Ethereum mainnet'e
 // uyarlandı. Aynı v2 (token bazlı çoklu imza) kontrat ailesi; hisse claim'i
@@ -1117,6 +1118,12 @@ export default function EthereumPage() {
           return;
         }
         if (latest <= lastBlock) return;
+        if (latest - lastBlock > MAX_LOG_BLOCK_RANGE) {
+          // Uyuyan sekme / zincir karışıklığı: geçmişi getLogs ile kovalama
+          // (Alchemy aralık sınırı, bkz. lib/logRange.ts); 2 dk'lık okuma tazeler.
+          lastBlock = latest;
+          return;
+        }
         const logs = await client.getContractEvents({
           address: CONTRACT_ADDR,
           abi: MARKET_ABI as never,
