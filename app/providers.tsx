@@ -24,26 +24,26 @@ import "@rainbow-me/rainbowkit/styles.css";
 import { farcasterMiniApp } from "@farcaster/miniapp-wagmi-connector";
 import { sdk } from "@farcaster/miniapp-sdk";
 import { Attribution } from "ox/erc8021";
+import { BASE_RPC_URLS, MAINNET_RPC_URLS, ROBINHOOD_PUBLIC_RPC, ROBINHOOD_RPC_URLS } from "@/app/lib/rpc";
 
 const DATA_SUFFIX = Attribution.toDataSuffix({
   codes: ["bc_uzb9vqpt"],
 });
 
-const rpcTransports = fallback([
-  http("https://base-mainnet.g.alchemy.com/v2/R11AN4bze2Uyhg3V6KZ7m"),
-  http(
-    "https://lb.drpc.live/base/AoBzi9hc10ZYuXKhr5g4Uz-ksgFoq00R8LjmQrxF2MGT"
-  ),
-]);
+// Ücretsiz RPC'ler önde, Alchemy en sonda yedek — sıra ve gerekçe lib/rpc.ts'te.
+const rpcTransports = fallback(BASE_RPC_URLS.map((url) => http(url)));
 
 // Robinhood Chain — yeni eklenen ağ, kontratlar henüz deploy edilmedi
 export const robinhoodChain = defineChain({
   id: 4663,
   name: "Robinhood Chain",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  // Cüzdanlar ağı eklerken (wallet_addEthereumChain) bu adresi kendi RPC'si
+  // olarak kaydediyor — Alchemy anahtarı burada olursa kullanıcının bütün
+  // cüzdan trafiği bizim faturamıza yazılır. Resmi public RPC kullanılmalı.
   rpcUrls: {
     default: {
-      http: ["https://robinhood-mainnet.g.alchemy.com/v2/R11AN4bze2Uyhg3V6KZ7m"],
+      http: [ROBINHOOD_PUBLIC_RPC],
     },
   },
   // Canonical Multicall3 is deployed on Robinhood Chain. Without this entry
@@ -55,20 +55,12 @@ export const robinhoodChain = defineChain({
   },
 });
 
-const robinhoodTransport = http(
-  "https://robinhood-mainnet.g.alchemy.com/v2/R11AN4bze2Uyhg3V6KZ7m",
-);
+const robinhoodTransport = fallback(ROBINHOOD_RPC_URLS.map((url) => http(url)));
 
-// Ethereum mainnet — /ethereum sayfaları. Alchemy app'inde ETH_MAINNET
-// 2026-11-17'de açıldı; Alchemy önde (alchemy_getAssetTransfers ile hızlı
-// sahiplik taraması), public RPC'ler yedek. chains[0] Base kalmalı:
-// chainId verilmeyen çağrılar oraya düşüyor.
-const mainnetTransport = fallback([
-  http("https://eth-mainnet.g.alchemy.com/v2/R11AN4bze2Uyhg3V6KZ7m"),
-  http("https://ethereum-rpc.publicnode.com"),
-  // llamarpc (525) ve cloudflare-eth (Internal error) 2026-11-17'de çalışmıyordu.
-  http("https://eth.drpc.org"),
-]);
+// Ethereum mainnet — /ethereum sayfaları. Public RPC'ler önde, Alchemy yedek
+// (sahiplik taraması alchemy_getAssetTransfers'ı doğrudan Alchemy'ye yollar).
+// chains[0] Base kalmalı: chainId verilmeyen çağrılar oraya düşüyor.
+const mainnetTransport = fallback(MAINNET_RPC_URLS.map((url) => http(url)));
 
 // 1️⃣ Project ID
 const projectId =

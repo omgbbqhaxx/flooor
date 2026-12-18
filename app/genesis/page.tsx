@@ -71,6 +71,7 @@ import NFT_ABI from "@/app/abi/nft.json";
 import { MINIMUM_BID_FOR_SELL, readVrnounsMinBid } from "@/app/lib/minBid";
 import { guardSignOrClaim } from "@/app/lib/signGuard";
 import { batchApproveAndSell } from "@/app/lib/approveAndSell";
+import { startVisibleInterval } from "@/app/lib/visibleInterval";
 
 // Addresses
 const CONTRACT_ADDR = "0xF6B2C2411a101Db46c8513dDAef10b11184c58fF" as const;
@@ -373,11 +374,11 @@ export default function Page() {
       const v = await readVrnounsMinBid(config);
       if (!cancelled && v !== null) setMinBidEth(v);
     };
-    load();
-    const id = setInterval(load, 60_000);
+    // Gizli sekmede durur (RPC tasarrufu)
+    const stop = startVisibleInterval(load, 60_000, null);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      stop();
     };
   }, [config]);
 
@@ -682,14 +683,8 @@ export default function Page() {
       }
     };
 
-    fetchAllData();
-
-    // Update all data every 2 minutes (reduced frequency)
-    const interval = setInterval(fetchAllData, 2 * 60 * 1000);
-
-    return () => {
-      clearInterval(interval);
-    };
+    // Her 2 dk'da bir; gizli sekmede durur, geri gelince gerekiyorsa tazeler (RPC tasarrufu)
+    return startVisibleInterval(fetchAllData, 2 * 60 * 1000, null);
   }, [
     getPhaseInfo,
     getDailySigners,

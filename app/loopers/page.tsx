@@ -39,6 +39,7 @@ import NFT_ABI from "@/app/abi/nft.json";
 import { scanOwnedTokenIds } from "@/app/lib/scanOwnedTokenIds";
 import { HoloFrame } from "@/app/components/HoloFrame";
 import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
+import { startVisibleInterval } from "@/app/lib/visibleInterval";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
@@ -835,9 +836,8 @@ export default function LoopersPage() {
   }, [config, address]);
 
   useEffect(() => {
-    getMintInfo();
-    const t = setInterval(getMintInfo, 30_000);
-    return () => clearInterval(t);
+    // Gizli sekmede durur (RPC tasarrufu)
+    return startVisibleInterval(getMintInfo, 30_000, null);
   }, [getMintInfo]);
 
   const getUserNFTs = useCallback(async () => {
@@ -1047,9 +1047,8 @@ export default function LoopersPage() {
   }, [fetchAllData]);
 
   useEffect(() => {
-    fetchAllDataRef.current();
-    const interval = setInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000);
-    return () => clearInterval(interval);
+    // Gizli sekmede durur; geri gelince 2 dk geçtiyse hemen tazeler (RPC tasarrufu)
+    return startVisibleInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000, null);
   }, []);
 
   // Toplam arz zincirde neredeyse hiç değişmez — bir kez çekmek yeterli
@@ -1197,11 +1196,11 @@ export default function LoopersPage() {
         polling = false;
       }
     };
-    pollEvents();
-    const intervalId = setInterval(pollEvents, 15_000);
+    // Görünürken 15 sn, gizliyken 2 dk'da bir (bekleyen bid sesi kaçmasın)
+    const stopPolling = startVisibleInterval(pollEvents, 15_000, 2 * 60 * 1000);
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      stopPolling();
     };
   }, [
     config,

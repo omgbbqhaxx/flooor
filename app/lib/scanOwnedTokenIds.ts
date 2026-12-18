@@ -1,6 +1,8 @@
 import type { Config } from "wagmi";
-import type { Abi } from "viem";
+import { createPublicClient, http, parseAbiItem, type Abi, type PublicClient } from "viem";
 import { getPublicClient, readContract } from "wagmi/actions";
+import { ALCHEMY_URLS } from "@/app/lib/rpc";
+import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
 
 type RetryFn = (
   fn: () => Promise<unknown>,
@@ -10,6 +12,36 @@ type RetryFn = (
 
 // Coalesce only concurrent scans. Never cache ownership across transactions.
 const pendingScans = new WeakMap<Config, Map<string, Promise<bigint[]>>>();
+
+// Aday tokenId'lerin (adrese HİÇ gelmiş tokenId'ler) önbelleği — sahiplik
+// değil. Sahiplik her taramada ownerOf ile taze doğrulanıyor; aday kümesi
+// sadece büyür, yanlış pozitifler doğrulamada elenir.
+//
+// Alchemy tasarrufu (2026-12-18): sayfalar 2 dk'da bir tarıyor. Tam geçmiş
+// (alchemy_getAssetTransfers, ücretli) sadece ilk taramada ya da uzun aradan
+// sonra çekiliyor; arada yeni gelen tokenId'ler ücretsiz RPC'den Transfer
+// log'larıyla (to = owner) artımlı ekleniyor.
+type CandidateCache = { ids: Set<string>; scannedThrough: bigint };
+const candidateCache = new Map<string, CandidateCache>();
+// Yük dengeli public RPC'lerde getBlockNumber ile getLogs farklı düğümlere
+// düşebilir; geride kalan düğüm son blokları henüz görmemiş olabilir. Bir
+// sonraki tarama bu kadar bloğu yeniden kapsasın (küme olduğu için zararsız).
+const RESCAN_OVERLAP = BigInt(100);
+const TRANSFER_EVENT = parseAbiItem(
+  "event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)",
+);
+
+const alchemyClients = new Map<number, PublicClient>();
+function alchemyClient(chainId: number): PublicClient {
+  let client = alchemyClients.get(chainId);
+  if (!client) {
+    const url = ALCHEMY_URLS[chainId];
+    if (!url) throw Object.assign(new Error(`no Alchemy URL for chain ${chainId}`), { code: -32601 });
+    client = createPublicClient({ transport: http(url) });
+    alchemyClients.set(chainId, client);
+  }
+  return client;
+}
 
 function hasRpcCode(error: unknown, codes: number[]): boolean {
   const seen = new Set<unknown>();
@@ -127,18 +159,17 @@ async function verifyCurrentOwnership({
 // geniş/seyrek bir aralığa yayılıyor — totalSupply kadar tarama bu
 // durumda sahip olunan tokenId'leri sessizce kaçırıyordu.
 async function scanViaAlchemyTransfers({
-  config,
   collectionAddress,
   owner,
   chainId,
 }: {
-  config: Config;
   collectionAddress: `0x${string}`;
   owner: `0x${string}`;
-  chainId?: number;
+  chainId: number;
 }): Promise<bigint[]> {
-  const client = getPublicClient(config, chainId ? { chainId } : undefined);
-  if (!client) throw new Error("no public client");
+  // Genel transport ücretsiz RPC'leri önce dener; bu metot onlarda yok, o
+  // yüzden doğrudan Alchemy'ye gidiyoruz (boşa deneme yok).
+  const client = alchemyClient(chainId);
 
   const candidateIds = new Set<string>();
   let pageKey: string | undefined;
@@ -172,6 +203,52 @@ async function scanViaAlchemyTransfers({
 
   if (pageKey) throw new Error("Transfer history exceeds scan page limit");
   return [...candidateIds].map((id) => BigInt(id));
+}
+
+// Aday tokenId'ler: önbellek tazeyse sadece aradaki bloklarda adrese gelen
+// Transfer log'ları (ücretsiz RPC), değilse Alchemy'den tam geçmiş.
+async function findCandidateIds({
+  config,
+  collectionAddress,
+  owner,
+  chainId,
+}: {
+  config: Config;
+  collectionAddress: `0x${string}`;
+  owner: `0x${string}`;
+  chainId: number;
+}): Promise<bigint[]> {
+  const client = getPublicClient(config, { chainId });
+  if (!client) throw new Error("no public client");
+  const key = `${chainId}:${collectionAddress.toLowerCase()}:${owner.toLowerCase()}`;
+  const latest = await client.getBlockNumber();
+  const cached = candidateCache.get(key);
+
+  if (cached && latest >= cached.scannedThrough && latest - cached.scannedThrough <= MAX_LOG_BLOCK_RANGE) {
+    if (latest > cached.scannedThrough) {
+      const logs = await client.getLogs({
+        address: collectionAddress,
+        event: TRANSFER_EVENT,
+        args: { to: owner },
+        fromBlock: cached.scannedThrough + BigInt(1),
+        toBlock: latest,
+      });
+      // ERC20 tarzı Transfer'ler (tokenId indeksli değil) çözülemez → atlanır
+      for (const log of logs) {
+        const tokenId = (log.args as { tokenId?: unknown }).tokenId;
+        if (typeof tokenId === "bigint") cached.ids.add(tokenId.toString());
+      }
+    }
+    cached.scannedThrough = latest > RESCAN_OVERLAP ? latest - RESCAN_OVERLAP : BigInt(0);
+    return [...cached.ids].map((id) => BigInt(id));
+  }
+
+  const ids = await scanViaAlchemyTransfers({ collectionAddress, owner, chainId });
+  candidateCache.set(key, {
+    ids: new Set(ids.map((id) => id.toString())),
+    scannedThrough: latest > RESCAN_OVERLAP ? latest - RESCAN_OVERLAP : BigInt(0),
+  });
+  return ids;
 }
 
 // Fallback: Alchemy dışı bir RPC'ye düşülürse (alchemy_getAssetTransfers
@@ -280,11 +357,11 @@ async function scanOwnedTokenIdsUnshared({
 }): Promise<bigint[]> {
   let candidateIds: bigint[];
   try {
-    candidateIds = await scanViaAlchemyTransfers({
+    candidateIds = await findCandidateIds({
       config,
       collectionAddress,
       owner,
-      chainId,
+      chainId: chainId ?? config.state.chainId,
     });
   } catch (error) {
     // Only an explicitly unsupported indexed API justifies the expensive

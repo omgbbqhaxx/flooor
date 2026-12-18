@@ -38,6 +38,7 @@ import { batchApproveAndSell } from "@/app/lib/approveAndSell";
 import { HoloFrame } from "@/app/components/HoloFrame";
 import CommunityFeeBadge from "@/app/components/CommunityFeeBadge";
 import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
+import { startVisibleInterval } from "@/app/lib/visibleInterval";
 
 const playfair = Playfair_Display({
   subsets: ["latin"],
@@ -887,9 +888,8 @@ export default function HashcatsPage() {
   }, [fetchAllData]);
 
   useEffect(() => {
-    fetchAllDataRef.current();
-    const interval = setInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000);
-    return () => clearInterval(interval);
+    // Gizli sekmede durur; geri gelince 2 dk geçtiyse hemen tazeler (RPC tasarrufu)
+    return startVisibleInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000, null);
   }, []);
 
   useEffect(() => {
@@ -1032,11 +1032,11 @@ export default function HashcatsPage() {
         polling = false;
       }
     };
-    pollEvents();
-    const intervalId = setInterval(pollEvents, 15_000);
+    // Görünürken 15 sn, gizliyken 2 dk'da bir (bekleyen bid sesi kaçmasın)
+    const stopPolling = startVisibleInterval(pollEvents, 15_000, 2 * 60 * 1000);
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      stopPolling();
     };
   }, [
     config,

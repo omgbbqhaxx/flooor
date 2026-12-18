@@ -119,6 +119,7 @@ import { bulkSignOrClaim } from "@/app/lib/bulkSignOrClaim";
 import { batchApproveAndSell } from "@/app/lib/approveAndSell";
 import { STOCK, buildStockSwapCall, exactClaimShare, formatStock, quoteStock, stockXMention } from "@/app/lib/claimAsStock";
 import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
+import { startVisibleInterval } from "@/app/lib/visibleInterval";
 
 // Çoklu teklif kuyruklu market (bkz. contracts/mainnetcontracts/basquiat/vrnouns.sol),
 // 2026-12-13: teklif placeBatchBid(qty, unitPrice), satış sellToHighest(tokenId, acceptedPrice).
@@ -1137,9 +1138,8 @@ export default function BetaPage() {
   }, [fetchAllData]);
 
   useEffect(() => {
-    fetchAllDataRef.current();
-    const interval = setInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000);
-    return () => clearInterval(interval);
+    // Gizli sekmede durur; geri gelince 2 dk geçtiyse hemen tazeler (RPC tasarrufu)
+    return startVisibleInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000, null);
   }, []);
 
   useEffect(() => {
@@ -1280,11 +1280,11 @@ export default function BetaPage() {
         polling = false;
       }
     };
-    pollEvents();
-    const intervalId = setInterval(pollEvents, 15_000);
+    // Görünürken 15 sn, gizliyken 2 dk'da bir (bekleyen bid sesi kaçmasın)
+    const stopPolling = startVisibleInterval(pollEvents, 15_000, 2 * 60 * 1000);
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      stopPolling();
     };
   }, [
     config,

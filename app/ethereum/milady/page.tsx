@@ -111,6 +111,7 @@ import { awaitTx } from "@/app/lib/awaitTx";
 import { bulkSignOrClaim } from "@/app/lib/bulkSignOrClaim";
 import { batchApproveAndSell } from "@/app/lib/approveAndSell";
 import { MAX_LOG_BLOCK_RANGE } from "@/app/lib/logRange";
+import { startVisibleInterval } from "@/app/lib/visibleInterval";
 
 // /ethereum (Nouns) sayfasının birebir kopyası — Milady Maker için. Aynı v2 (token bazlı
 // çoklu imza) kontrat ailesi, Ethereum mainnet; hisse claim'i (SPCXc) yok, o sadece
@@ -1086,9 +1087,8 @@ export default function EthereumPage() {
   }, [fetchAllData]);
 
   useEffect(() => {
-    fetchAllDataRef.current();
-    const interval = setInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000);
-    return () => clearInterval(interval);
+    // Gizli sekmede durur; geri gelince 2 dk geçtiyse hemen tazeler (RPC tasarrufu)
+    return startVisibleInterval(() => fetchAllDataRef.current(), 2 * 60 * 1000, null);
   }, []);
 
   useEffect(() => {
@@ -1229,11 +1229,11 @@ export default function EthereumPage() {
         polling = false;
       }
     };
-    pollEvents();
-    const intervalId = setInterval(pollEvents, 15_000);
+    // Görünürken 15 sn, gizliyken 2 dk'da bir (bekleyen bid sesi kaçmasın)
+    const stopPolling = startVisibleInterval(pollEvents, 15_000, 2 * 60 * 1000);
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      stopPolling();
     };
   }, [
     config,

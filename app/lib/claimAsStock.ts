@@ -89,7 +89,7 @@ const ASSETS = {
     name: "Paxos Gold",
     decimals: 18,
     cashtag: "$PAXG",
-    xHandle: "@PaxosGlobal",
+    xHandle: "@Paxos",
     descriptor: "tokenized gold",
     kind: "gold",
     lotLabel: "Tokenized gold",
