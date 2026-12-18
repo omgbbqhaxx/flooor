@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { HolidayLights, HolidaySnow } from "@/app/components/HolidayTheme";
+import { NetworkMenu, NetworkTabs } from "@/app/components/NetworkNav";
+import { NETWORKS, networkFromPath } from "@/app/lib/networks";
 import {
   DARK,
   HAIRLINE,
@@ -46,11 +48,8 @@ export default function SiteHeader({ soundOn, onToggleSound, variant = "light", 
   // Logo bulunulan ağın ana sayfasına döner: Ethereum → /ethereum,
   // Robinhood → /robinhood (LIVES), diğerleri (Base) → /
   const pathname = usePathname() ?? "/";
-  const homeHref = pathname.startsWith("/ethereum")
-    ? "/ethereum"
-    : pathname.startsWith("/robinhood")
-      ? "/robinhood"
-      : "/";
+  const network = networkFromPath(pathname);
+  const homeHref = NETWORKS.find((n) => n.key === network)?.href ?? "/";
   const dark = variant === "dark";
   const ink = dark ? DARK.INK : INK;
   const muted = dark ? DARK.MUTED : MUTED;
@@ -93,13 +92,16 @@ export default function SiteHeader({ soundOn, onToggleSound, variant = "light", 
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Ağ seçici: lg+ sekmeler burada; lg altı en sağda hamburger */}
+          <NetworkTabs current={network} dark={dark} />
           <button
             onClick={onToggleSound}
             type="button"
             title={soundOn ? "Bid sound on — click to mute" : "Bid sound off — click to enable"}
             aria-label={soundOn ? "Mute bid sound" : "Enable bid sound"}
-            className={`p-3 transition-colors ${hover}`}
+            // Telefonda yer yok → ses butonu hamburger menüsüne taşınıyor
+            className={`hidden sm:block p-3 transition-colors ${hover}`}
             style={{
               color: soundOn ? ink : muted,
               border: `1px solid ${hairline}`,
@@ -158,6 +160,7 @@ export default function SiteHeader({ soundOn, onToggleSound, variant = "light", 
               );
             }}
           </ConnectButton.Custom>
+          <NetworkMenu current={network} dark={dark} soundOn={soundOn} onToggleSound={onToggleSound} />
         </div>
       </div>
       {showHoliday && <HolidayLights dark={dark} />}

@@ -1827,12 +1827,13 @@ export default function LoopersPage() {
     async (platform: "x" | "farcaster") => {
       if (!sharePrompt) return;
       // Mention biçimleri platforma göre farklı: Farcaster'da @farcaster
-      // hesabı + /flooor kanalı (ayrı token'lar), X'te genel üçlü
-      // (Loopers'a özel bir handle belirtilmedi — bkz. social-share-mentions memory)
+      // hesabı + /flooor kanalı (ayrı token'lar), X'te genel üçlü + Loopers'a
+      // özel @QuigleyNFT @loopersdao (X handle'ları; Farcaster'da başka birini
+      // etiketleyebilir → orada yok — bkz. social-share-mentions memory)
       const mentions =
         platform === "farcaster"
           ? "@farcaster /flooor"
-          : "@flooorfun @base @CoinbaseWallet";
+          : "@flooorfun @base @CoinbaseWallet @QuigleyNFT @loopersdao";
       const text = `${sharePrompt.text}\n\n${mentions}${stockXMention(platform, sharePrompt.text)}`;
       const url = "https://flooor.fun/loopers";
       setSharePrompt(null);

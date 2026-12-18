@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { HAIRLINE, INK, PAPER, SANS } from "@/app/lib/theme";
 
-// Basquiat kuyruk kontratındaki koleksiyonlar arası geçiş: NetworkSwitcher ile
-// aynı ince, köşeli kutucuklar. Ana sayfada ağ kutularının hemen altında,
-// koleksiyon sayfalarında en üstte durur — yeni gelen kullanıcı diğer
+// Basquiat kuyruk kontratındaki koleksiyonlar arası geçiş: ince, köşeli
+// kutucuklar. Ana sayfada ve koleksiyon sayfalarında header'ın hemen altında
+// durur (ağ seçici 2026-12-14'ten beri header'da, NetworkNav.tsx) — yeni gelen kullanıcı diğer
 // koleksiyonları ilk ekranda görsün. Bulunulan koleksiyon koyu kenarlı
 // (aktif), diğerleri o koleksiyonun sayfasına link verir.
 // Görsel kutunun soluna yaslı kare; üstünde rozet/zincir etiketi yok.
@@ -52,7 +52,7 @@ export default function CollectionSwitcher({
   className?: string;
 }) {
   return (
-    // Telefonda 40px, geniş ekranda NetworkSwitcher'la aynı 56px yükseklik.
+    // Telefonda 40px, geniş ekranda 56px yükseklik.
     // <360px telefonlarda (örn. 320) isimler kırpılmasın diye görsel daralır.
     <nav
       aria-label="Collections"

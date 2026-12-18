@@ -73,23 +73,23 @@ export default function ThingsToDo() {
   return (
     <section id="things" className="max-w-6xl mx-auto px-5 sm:px-8 mt-16 sm:mt-20 text-left">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* 1 — iPhone widget ekran görüntüsü. Görselin yuvarlak köşelerinin dışı
-            koyu gri (#2C2C2E); widget'ın köşe yarıçapıyla (~72px / 1092×1146)
-            kırpılıyor ki kart üzerinde koyu leke kalmasın. */}
+        {/* 1 — iPhone widget ekran görüntüsü (2026-12-14 koyu tasarım). Görselin
+            yuvarlak köşelerinin dışı widget zemini (#101113) ile dolu; CSS köşe
+            yarıçapı maskeyle aynı (90px / 1133×1180) ki kart üzerinde leke kalmasın. */}
         <div className="flex flex-col" style={CARD}>
           <div className="px-6 pt-6 pb-5" style={{ borderBottom: `1px solid ${LINE}` }}>
             <h3 style={TITLE}>iPhone Widget</h3>
-            <p className="mt-1.5 text-sm" style={{ ...SANS, color: MUTED }}>Treasury, live bid and last sales on your iPhone home screen.</p>
+            <p className="mt-1.5 text-sm" style={{ ...SANS, color: MUTED }}>Top bids, last sales and the daily treasury on your iPhone home screen.</p>
           </div>
           <Ext href={LINKS.widget} className="group flex-1 flex items-center justify-center p-6">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/iphone-widget.jpg"
-              alt="Flooor iPhone widget showing the daily treasury, signers, current bid and last sales"
-              width={1092}
-              height={1146}
+              alt="Flooor iPhone widget showing total bids, the top five bids, the last five sales, the daily treasury and signers"
+              width={1133}
+              height={1180}
               className="block w-full max-w-[300px] h-auto transition-transform duration-500 ease-out group-hover:scale-[1.02]"
-              style={{ borderRadius: "6.8% / 6.5%", border: "1px solid rgba(26,26,26,0.12)", boxShadow: "0 10px 28px -14px rgba(26,26,26,0.35)" }}
+              style={{ borderRadius: "7.94% / 7.63%", border: "1px solid rgba(26,26,26,0.12)", boxShadow: "0 10px 28px -14px rgba(26,26,26,0.35)" }}
             />
           </Ext>
           <Ext href={LINKS.widget} className="group flex items-center justify-between gap-3 px-6 py-4" style={{ borderTop: `1px solid ${LINE}` }}>
