@@ -142,7 +142,7 @@ export default function ThingsToDo() {
           </div>
         </div>
 
-        {/* 3 — Tokenize varlık: günlük payı STOCK (şu an PAXG, tokenized gold) olarak alma. */}
+        {/* 3 — Tokenize varlık: günlük payı STOCK (şu an NVDAc, tokenized NVIDIA) olarak alma. */}
         <div
           className="flex flex-col overflow-hidden"
           style={{ ...CARD, background: "linear-gradient(180deg, #F2EEE8 0%, #ECE5DA 100%)" }}
@@ -190,7 +190,7 @@ export default function ThingsToDo() {
           </div>
         </div>
 
-        {/* 5 — Aktif claim varlığı canlı (şu an PAXG): NFT sahipleri günlük payı onunla claim eder */}
+        {/* 5 — Aktif claim varlığı canlı (şu an NVDAc): NFT sahipleri günlük payı onunla claim eder */}
         <div className="p-6 flex flex-col" style={{ ...CARD, backgroundColor: "#F5E6D8", borderColor: "#E0C4AA" }}>
           <div className="flex items-baseline justify-between gap-3">
             <h3 style={TITLE}>{STOCK.headline}</h3>

@@ -1,7 +1,7 @@
 // Claim'i ETH yerine tokenize bir varlık olarak alma yolu. Önceki kampanyalar
-// AMZNc, SPCXc, AAPLc, AMDc, TSLAc, ANTc idi (AMDc havuzu boşalınca swap
-// revert etti). Varlıklar aşağıdaki ASSETS'te; aktif olanı STOCK seçer —
-// kampanya değiştirmek tek satır. 2026-12-18'den beri PAXG (Paxos Gold).
+// AMZNc, SPCXc, AAPLc, AMDc, TSLAc, ANTc, PAXG idi (AMDc havuzu boşalınca
+// swap revert etti). Varlıklar aşağıdaki ASSETS'te; aktif olanı STOCK seçer —
+// kampanya değiştirmek tek satır. 2026-12-19'dan beri NVDAc (NVIDIA).
 //
 // Kontrat claim'de ETH'i cüzdana yollar; biz aynı wallet_sendCalls paketinin
 // sonuna bir swap call'ı ekliyoruz. Paket atomik cüzdanda tek işlemde koşar:
@@ -22,7 +22,8 @@
 // kalıyor ve claim + swap paketi "IG" ile revert ediyordu (örn. 0xc957…9757,
 // 0x98ce…f033). wallet_sendCalls gas alanı taşımadığı için frontend'den pay
 // eklenemiyor; hook'suz rota tek temiz çözüm. PAXG'nin Aerodrome havuzu
-// (0x108c…A591) da aynı fabrikada → PancakeSwap.
+// (0x108c…A591) da aynı fabrikada → PancakeSwap. NVDAc'ninkiler de
+// (0xF668…C8EC, 0xCe56…1156) → Uniswap.
 import { simulateContract, readContract } from "wagmi/actions";
 import type { Config } from "wagmi";
 import { encodeFunctionData, encodePacked, parseAbi, type Abi, type Address, type Hex } from "viem";
@@ -100,10 +101,32 @@ const ASSETS = {
     wethUsdcFee: 100,
     usdcAssetFee: 500,
   },
+  // Coinbase'in Base'deki tokenize NVIDIA hissesi. Uniswap v3: WETH/USDC
+  // %0,05 → USDC/NVDAc %0,3 (0x6066…d33B, ~$73k, 2026-12-19). 1 ETH'e kadar
+  // kayma ~%0,4; swap ~240k gas. Diğer fee kademelerindeki havuzlar boş.
+  // Bu havuz boşalırsa yedek: doğrudan WETH/NVDAc %0,3 (0x8e74…4f70, ~$259k),
+  // ama PATH'in tek hop'u desteklemesi gerekir.
+  NVDAc: {
+    address: "0xb20000000000000000000078ee7ce2fe4908108c",
+    symbol: "NVDAc",
+    name: "NVIDIA",
+    decimals: 8,
+    cashtag: "$NVDA",
+    xHandle: "@nvidia",
+    descriptor: "tokenized NVIDIA stock",
+    kind: "stock",
+    lotLabel: "Tokenized equity",
+    headline: "NVIDIA is live",
+    info: { href: "https://www.base.org/markets/stocks", label: "View Base Markets →" },
+    dex: "Uniswap",
+    router: UNISWAP_SWAP_ROUTER02,
+    wethUsdcFee: 500,
+    usdcAssetFee: 3000,
+  },
 } satisfies Record<string, ClaimAsset>;
 
-// Aktif kampanya. ANTc'ye dönmek için: ASSETS.ANTc
-export const STOCK: ClaimAsset = ASSETS.PAXG;
+// Aktif kampanya. Altına dönmek için: ASSETS.PAXG
+export const STOCK: ClaimAsset = ASSETS.NVDAc;
 
 const WETH: Address = "0x4200000000000000000000000000000000000006";
 const USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
